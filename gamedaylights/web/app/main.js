@@ -10,6 +10,7 @@ const NAV = [
   {id: 'game', label: 'Game', icon: 'game'},
   {id: 'lights', label: 'Lights', icon: 'bulb'},
   {id: 'celebrations', label: 'Celebrations', short: 'Shows', icon: 'spark'},
+  {id: 'rules', label: 'House rules', short: 'Rules', icon: 'home'},
   {id: 'teams', label: 'Teams', icon: 'shield'},
   {id: 'settings', label: 'Settings', icon: 'sliders'},
 ];
@@ -17,6 +18,7 @@ const VIEWS = {
   game: () => import('./views/game.js'),
   lights: () => import('./views/lights.js'),
   celebrations: () => import('./views/celebrations.js'),
+  rules: () => import('./views/rules.js'),
   teams: () => import('./views/teams.js'),
   settings: () => import('./views/settings.js'),
   setup: () => import('./views/setup.js'),
@@ -65,7 +67,7 @@ function drawChrome() {
   const now = app.querySelector('#side-now');
   if (now) {
     const g = s.game;
-    const what = s.paused_until ? 'Paused' : s.playing ? s.playing : g && g.state === 'in' ? 'Team colours'
+    const what = s.paused_until || s.rules?.vacation ? 'Vacation mode' : s.playing ? s.playing : g && g.state === 'in' ? 'Team colours'
       : g ? 'Waiting for kickoff' : s.theme_now || 'Resting';
     const live = !!(s.playing || (g && g.state === 'in'));
     mount(now,

@@ -35,6 +35,7 @@ It's one Python process using only the standard library:
 | `leagues/` | ESPN client, plus the rules for each sport (what a score means, which plays to calibrate against) |
 | `effects.py` | Every animation as a function of time and LED position, plus the between-game themes |
 | `drivers/` | Home Assistant (lights, switches and speakers), Twinkly, Sonos and the on-screen preview |
+| `rules.py` | House rules: bedtime, vacation mode, Limelight shows and quiet rooms |
 | `discovery.py` | Finds lights on your network |
 | `server.py`, `web/` | The JSON API and the interface (plain JavaScript modules, no build step) |
 
@@ -282,6 +283,33 @@ each with a fade, because they go through radios and hubs that are rate-limited.
 Version 2.0 dropped the direct drivers for Hue, Govee, Nanoleaf, WLED and the Hue Sync Box: those lights
 work through their Home Assistant integrations instead.
 
+## House rules
+
+**House rules** decide when the lights hold back. The engine checks them before every celebration and
+through the game, with one template call to Home Assistant (`gamedaylights/rules.py`). If Home Assistant
+can't be reached, nothing is held back.
+
+- **Bedtime.** Bed or sleep sensors: `binary_sensor`, `input_boolean` or `switch` entities, on when
+  someone's in bed. With **everyone's in bed**, every sensor must be on (one that's unavailable means no
+  hold); with **anyone's in bed**, one is enough. While it holds, a score sets off no celebration and no
+  sound, and the win plays nothing; team colours stay as they are.
+- **Vacation mode.** Either the app's own (from the Game page or House rules: a day, three days, a week,
+  or until you turn it off) or a Home Assistant entity: a switch, helper or binary sensor that's on, or an
+  alarm panel armed for vacation. No game lights and no themes; a game in progress lets go of the lights,
+  and if a game's still on when vacation mode ends, the lights join in.
+- **Limelight shows.** [Limelight](https://github.com/benm27ai/limelight) has no entities, so
+  GamedayLights asks it over Home Assistant's websocket API (`limelight/engine/status`, with a small
+  standard-library client in `drivers/ha_websocket.py`). While a show plays, scores set off no celebrations; a game
+  that starts mid-show leaves the lights to the show and takes them when it ends. If Limelight isn't
+  installed, it asks again every ten minutes.
+- **Quiet rooms.** A Home Assistant area with quiet hours (`from` and `until`, over midnight is fine;
+  the same time for both means all day), on Home Assistant's own clock. A quiet room's lights sit out
+  celebrations and team colours. When quiet time starts mid-game they go back to how they were before
+  the game; when it ends they come back in team colours.
+
+The test buttons on the Game page always play, whatever the rules say. When a rule holds a celebration
+back, the Game page says so for half an hour. Kept in `config.json` under `rules`.
+
 ## Setup
 
 The first run walks through five steps; everything can be changed later.
@@ -308,7 +336,7 @@ the whole interface with a made-up house and game.
 ## Your data
 
 - Everything lives in `data/` (or `$GAMEDAYLIGHTS_DATA`):
-  - `config.json`: your choices (teams, lights, celebrations, the light map), including a Home Assistant
+  - `config.json`: your choices (teams, lights, celebrations, the light map, house rules), including a Home Assistant
     token if you gave one. Written readable only by you.
   - `state.json`: learned delays and lights saved mid-game.
 - The browser never receives the token.

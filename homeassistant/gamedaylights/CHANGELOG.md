@@ -40,6 +40,20 @@ Versions before 2.0 are the original project's.
   set of lights, so a penalty flag can light just the basement while a touchdown lights the whole house.
   Tap lights on the map or tick them room by room. A light that sits a moment out keeps doing what it was
   doing. Twinkly lights can sit out too.
+- **House rules** (2.0.0-alpha.4): a new page for when the lights hold back.
+  - **Bedtime:** pick bed or sleep sensors from Home Assistant (a bed sensor, a "goodnight" helper, a
+    sleep-mode switch). Once everyone's in bed (or anyone, if you choose), scores don't set off
+    celebrations or sounds; team colours stay as they are.
+  - **Vacation mode:** turn it on for a day, three days, a week or until you turn it off, or follow a
+    Home Assistant switch or helper, or an alarm panel armed for vacation. No game lights and no themes
+    until it's off.
+  - **Limelight shows:** while a [Limelight](https://github.com/benm27ai/limelight) show plays,
+    scores don't interrupt it. A game that starts mid-show takes the lights when the show ends.
+  - **Quiet rooms:** give any room quiet hours (the bedroom from 10 PM, say) or make it quiet all day.
+    Its lights sit games out and go back to how they were; when quiet time ends mid-game they come back
+    in team colours. Quiet rooms are hatched on the light map.
+  - The Game page says when a rule is holding the lights back, and when it last did. The test buttons
+    always play.
 - **Flash on scores works on any light:** colour lights follow the celebration's flash lane, white-only
   lights follow its brightness, and on/off lights and switches switch with it.
 - **Teams page:**

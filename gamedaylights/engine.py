@@ -9,6 +9,9 @@ Timing (ported unchanged from the original script, where it was "right on the ma
   * Delay calibration: the user taps when they see a snap / puck drop; once the play-by-play has that
     play, delay = tap - play wallclock (picking the play closest to the current delay).
   * "I saw the score" button: if the delay was tap-calibrated recently, it corrects feed_lag instead.
+House rules (rules.py) are checked before each celebration and through the game: everyone in bed or a
+Limelight show playing holds celebrations back, Home Assistant's vacation switch pauses everything like
+Vacation mode in the app, and quiet rooms' lights sit out (and go back to how they were) during quiet hours.
 """
 import base64
 import collections
@@ -17,7 +20,7 @@ import random
 import threading
 import time
 
-from . import colors, drivers, lightmap, shows, sounds
+from . import colors, drivers, lightmap, rules, shows, sounds
 from .effects import THEME_LENGTH, THEMES, Bars, Effect, Show, visualizer
 from .config import data_dir
 from .leagues import LEAGUES, league_of
@@ -55,6 +58,9 @@ class Engine:
             pass   # device id -> a visualizer's own state (rings, sparkles...)
         self.mic_k = 0.0   # how far the tree is dancing: 0..1, eased in and out
         self.sitting_out = set()   # device ids left out of the celebration playing now: they keep team colours
+        self.rules = rules.Checker(cfg, self.ha_config)
+        self.quiet = set()   # Home Assistant lights in a quiet room right now (house rules)
+        self.held = None     # {"what", "why", "at"}: the last celebration house rules held back
 
     # ---------- devices ----------
     def load_devices(self):
@@ -65,6 +71,8 @@ class Engine:
         for d in self.devices:
             if hasattr(d, "place"):   # Home Assistant lights play in the light map's order
                 d.place = lambda: lightmap.order(self.cfg)
+            if hasattr(d, "quiet"):   # and know which are in a quiet room now
+                d.quiet = set(self.quiet)
             d.start()
         self.pixels = [d for d in self.devices if d.kind == "pixels"]
         self.scenes = [d for d in self.devices if d.kind == "scene"]
@@ -89,6 +97,32 @@ class Engine:
             return fn(*a)
         except Exception as e:
             log(f"device error ({getattr(fn, '__qualname__', fn)}): {type(e).__name__}: {e}")
+
+    # ---------- house rules ----------
+    def ha_config(self):
+        """The Home Assistant connection (its device config), for the house rules' checks."""
+        return next((d for d in self.cfg["devices"] if d["type"] == "homeassistant" and d.get("enabled", True)
+                     and d.get("key")), None)
+
+    def hold(self, kind, max_age=6.0):
+        """Why house rules hold this celebration back right now (everyone's in bed, a Limelight show), or None."""
+        why = self.rules.check(max_age)["hold"]
+        if why:
+            self.held = {"what": kind, "why": why, "at": time.time()}
+            log(f"{kind}: held back by house rules ({why})")
+        return why
+
+    def apply_quiet(self, max_age=30.0):
+        """Hand quiet rooms' lights back (and take them again once their quiet time is over)."""
+        q = set(self.rules.check(max_age)["quiet"])
+        if q != self.quiet:
+            self.quiet = q
+            for d in self.scenes:
+                if hasattr(d, "set_quiet"):
+                    self.safe(d.set_quiet, q)
+
+    def limelight_on(self, max_age=10.0):
+        return self.rules.check(max_age)["hold"] == "A Limelight show is playing"
 
     def take_over(self, pixels=True, scenes=True, ids=None):
         """ids: only these device ids (the lights picked for a team); None = all."""
@@ -223,7 +257,7 @@ class Engine:
         eff = league.effect(kind)
         pal = eff.palette(pal)
         show = shows.for_event(self.cfg, league, kind)
-        skip = shows.left_out(self.cfg, league, kind)
+        skip = shows.left_out(self.cfg, league, kind) | self.quiet
         length = shows.play_length(show, eff.length)
         self.sitting_out = {d.id for d in self.pixels if d.id in skip}
         if any(d.ok and d.active and d.id not in skip for d in self.pixels):
@@ -320,14 +354,15 @@ class Engine:
                 log(f"{lid} scoreboard error:", e)
         return games
 
-    def paused(self):
-        """Paused from the phone (away from home): no game lights, no themes. Clears itself when it runs out."""
+    def paused(self, max_age=60.0):
+        """Vacation mode: from the app (it clears itself when its time runs out) or Home Assistant's vacation
+        switch (house rules). No game lights, no themes. max_age: how old the house rules' answer may be."""
         p = self.state["paused_until"]
         if p and p != -1 and time.time() > p:
             self.state.update(paused_until=None)
             log("pause over: lights back on")
-            return False
-        return bool(p)
+            p = None
+        return bool(p) or bool(self.rules.check(max_age)["vacation"])
 
     def pick(self, games, now, current):
         if self.paused():
@@ -427,11 +462,13 @@ class Engine:
         pending, used_plays, next_pbp = [], set(), 0
         flagged, next_flags = set(), 0   # flag plays already handled (wallclock, kind)
         last_state, next_poll = None, 0
+        standby = False   # a game is on but a Limelight show has the lights: take them when it's over
+        tests = set()     # queued moments that came from a test button: house rules don't hold those
         while True:
             now = time.time()
             if self.reload:
                 self.load_devices()
-                if game_id and mode == "all":
+                if game_id and mode == "all" and not standby:
                     self.use(home)
                     self.take_over(ids=ids)
                     for d in self.scenes:
@@ -483,7 +520,7 @@ class Engine:
                     if not lg:
                         continue
                     if game_id and lg is league:
-                        queue.insert(0, (now, kind))
+                        queue.insert(0, (now, kind)); tests.add((now, kind))
                     elif not game_id:   # no game on: show it in that league's first team's colours and go straight back
                         key = next((k for k in self.wanted() if k.startswith(lid + ":")), None)
                         try:
@@ -507,6 +544,10 @@ class Engine:
                 self.status["next_game"] = ahead[0] if ahead else None
                 g = self.pick(games, now, game_id)
                 cur = self.status["game"]
+                if game_id and self.paused():   # Home Assistant's vacation switch went on mid-game
+                    log("vacation mode: game lights off")
+                    queue.clear(); self.release(); game_id, win_until, self.status["game"] = None, 0, None
+                    standby, cur = False, None
                 if game_id and cur and cur["team"] not in self.wanted():
                     log(f"{cur['team']} unticked: game lights off")
                     queue.clear(); self.release(); game_id, win_until, self.status["game"] = None, 0, None
@@ -532,8 +573,14 @@ class Engine:
                     mode, ids = ts["mode"], (set(ts["devices"]) if ts["devices"] else None)
                     win_kind = "win_short" if ts["win"] == "short" else "win"
                     self.use(home)
+                    standby = False
                     if mode == "wins":
                         log(f"game day: {g['team']} vs {g['opp']} (lights only if they win)")
+                    elif self.limelight_on():
+                        standby = True
+                        log(f"game day: {g['team']} vs {g['opp']}, waiting for the Limelight show to finish")
+                        if self.theme["on"]:
+                            self.release()
                     else:
                         log(f"game day: {g['team']} vs {g['opp']}, lights on")
                         self.fade_out()   # from the theme into team colours
@@ -542,6 +589,7 @@ class Engine:
                             for d in self.pixels:   # (only the ones picked for this team)
                                 if d.active and ids is not None and d.id not in ids:
                                     self.safe(d.release)
+                        self.apply_quiet(0)
                         self.take_over(ids=ids)
                         for d in self.scenes:
                             self.safe(d.team, home)
@@ -648,7 +696,13 @@ class Engine:
             # ---- game on, but this team only gets a win celebration: carry on as if idle ----
             if mode == "wins":
                 if queue and queue[0][0] <= now:
-                    _, k = queue.pop(0)
+                    item = queue.pop(0); _, k = item
+                    if item not in tests and self.hold(k):
+                        if k in ("win", "win_short"):
+                            game_id, self.status["game"] = None, None
+                        continue
+                    tests.discard(item)
+                    self.apply_quiet(0)
                     self.take_over(ids=ids)   # a running theme keeps the tree (its real state is already saved)
                     for d in self.scenes:
                         self.safe(d.team, home)
@@ -662,10 +716,35 @@ class Engine:
                 continue
 
             # ---- game on ----
+            if standby:   # a Limelight show has the lights: wait for it to finish, then take them
+                if self.limelight_on():
+                    while queue and queue[0][0] <= now:   # the moments it missed: held, like any other
+                        item = queue.pop(0); tests.discard(item)
+                        self.hold(item[1], max_age=10)
+                        if item[1] in ("win", "win_short"):
+                            win_until = time.time() + (1 if self.cfg["theme"] else self.cfg["after_win_hours"] * 3600)
+                        elif item[1] == "loss":
+                            game_id, self.status["game"], standby = None, None, False
+                    if game_id and win_until and time.time() > win_until:
+                        game_id, win_until, self.status["game"], standby = None, 0, None, False
+                    time.sleep(1)
+                    continue
+                standby = False
+                log("the Limelight show is over: game lights on")
+                self.fade_out()
+                self.apply_quiet(0)
+                self.take_over(ids=ids)
+                for d in self.scenes:
+                    self.safe(d.team, home)
+            self.apply_quiet()
+            if queue and queue[0][0] - now < 4:
+                self.rules.check(4)   # fresh before the next celebration (so playing it doesn't wait on it)
             if queue and queue[0][0] <= now:
-                _, k = queue.pop(0)
+                item = queue.pop(0); _, k = item
                 theirs = k.startswith("opp_")
-                self.play(league, k, opp_pal if theirs else home, home)
+                if item in tests or not self.hold(k):
+                    self.play(league, k, opp_pal if theirs else home, home)
+                tests.discard(item)
                 if k in ("win", "win_short"):   # team colours for a while after a win, unless a theme is picked
                     win_until = time.time() + (1 if self.cfg["theme"] else self.cfg["after_win_hours"] * 3600)
                 elif k == "loss":

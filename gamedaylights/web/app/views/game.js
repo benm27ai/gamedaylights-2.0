@@ -29,7 +29,7 @@ export function render(root, {go}) {
     const us = g && team(g.team), them = g && team(g.opp);
     mount(head, h('div', {class: 'titles'},
       h('div', {class: 'eyebrow'}, g ? `${leagueName(g.league)} · ${g.state === 'in' ? 'Live' : g.final ? 'Final' : 'Today'}` : 'Game day'),
-      h('h1', {class: 'h1'}, g ? `${us.short || us.name} vs ${them.short || them.name}` : s.paused_until ? 'Paused' : 'No game on')),
+      h('h1', {class: 'h1'}, g ? `${us.short || us.name} vs ${them.short || them.name}` : s.paused_until || s.rules?.vacation ? 'Vacation mode' : 'No game on')),
     h('div', {class: 'actions'},
       s.playing ? h('button', {class: 'btn', onClick: () => act('stop').then(refreshStatus)}, icon('stop', 16), 'Stop effect') : null));
   }
@@ -38,13 +38,17 @@ export function render(root, {go}) {
   function drawBoard(s) {
     const g = s.game;
     board.classList.toggle('is-live', !!(g && g.state === 'in'));
-    if (s.paused_until) {
+    board.classList.toggle('is-away', !!(s.paused_until || s.rules?.vacation));
+    if (s.paused_until || s.rules?.vacation) {
       board.style.removeProperty('--wash-l'); board.style.removeProperty('--wash-r');
       return mount(board, h('div', {class: 'sb-empty'},
-        h('div', {class: 'sb-empty-glyph'}, icon('moon', 24)),
-        h('div', {class: 'h2'}, s.paused_until === -1 ? 'Paused until you turn it back on' : `Paused until ${when(s.paused_until)}`),
-        h('p', {class: 'muted small'}, 'No game lights and no themes while you’re away.'),
-        h('button', {class: 'btn btn-primary', onClick: () => act('resume').then(refreshStatus)}, icon('power', 16), 'Turn back on')));
+        h('div', {class: 'sb-empty-glyph'}, icon('suitcase', 24)),
+        h('div', {class: 'h2'}, !s.paused_until ? 'Vacation mode is on in Home Assistant'
+          : s.paused_until === -1 ? 'Vacation mode, until you turn it off' : `Vacation mode until ${when(s.paused_until)}`),
+        h('p', {class: 'muted small'}, s.paused_until ? 'No game lights and no themes while you’re away.'
+          : `${s.rules.vacation} is on, so there are no game lights and no themes. They’re back when it’s off.`),
+        s.paused_until ? h('button', {class: 'btn btn-primary', onClick: () => act('resume').then(refreshStatus)}, icon('power', 16), 'Turn vacation mode off')
+          : h('a', {class: 'btn', href: '#/rules'}, 'House rules')));
     }
     if (!g) {
       const n = s.next_game;
@@ -182,7 +186,8 @@ export function render(root, {go}) {
   function drawLights(s) {
     const g = s.game, ha = s.ha || {};
     const pixels = s.devices.filter((d) => d.kind === 'pixels');
-    const what = s.playing || (g && g.state === 'in' ? 'Team colours' : g ? 'Team colours at kickoff' : s.theme_now || (s.theme ? 'Starting theme…' : 'Resting'));
+    const away = !!(s.paused_until || s.rules?.vacation);
+    const what = s.playing || (away ? 'Vacation mode' : g && g.state === 'in' ? 'Team colours' : g ? 'Team colours at kickoff' : s.theme_now || (s.theme ? 'Starting theme…' : 'Resting'));
     const skipping = s.next_game && s.skipped === s.next_game.id && !g;
     const bits = [
       ha.team ? plural(ha.team, 'team-colour light') : null,
@@ -190,17 +195,27 @@ export function render(root, {go}) {
       ...pixels.map((d) => `${d.name}${d.leds ? ` (${d.leds} LEDs)` : ''}`),
     ].filter(Boolean);
     const pause = h('details', {class: 'pause-menu', open: pauseOpen, onToggle: (e) => (pauseOpen = e.target.open)},
-      h('summary', {class: 'btn btn-ghost btn-sm'}, icon('moon', 15), 'Away?'),
-      h('div', {class: 'pause-pop'}, h('div', {class: 'eyebrow', style: 'padding:6px 8px'}, 'Pause everything for'),
-        [['1 day', 24], ['3 days', 72], ['1 week', 168], ['Until I turn it back on', null]].map(([label, hours]) =>
+      h('summary', {class: 'btn btn-ghost btn-sm'}, icon('suitcase', 15), 'Away?'),
+      h('div', {class: 'pause-pop'}, h('div', {class: 'eyebrow', style: 'padding:6px 8px'}, 'Vacation mode for'),
+        [['1 day', 24], ['3 days', 72], ['1 week', 168], ['Until I turn it off', null]].map(([label, hours]) =>
           h('button', {class: 'menu-item', onClick: async () => { pauseOpen = false; await act('pause', {hours}); refreshStatus(); }}, label))));
+    const r = s.rules || {};
+    const held = r.held && Date.now() / 1000 - r.held.at < 1800 ? r.held : null;
+    const rules = r.hold || r.quiet?.length || held
+      ? h('a', {class: ['gm-rules', r.hold ? 'hold' : ''], href: '#/rules'}, icon(r.hold ? 'moon' : 'home', 15),
+        h('span', null, [r.hold ? `Celebrations held: ${r.hold.toLowerCase().replace('limelight', 'Limelight')}` : null,
+          r.quiet?.length ? `Quiet now: ${r.quiet.join(', ')}` : null,
+          held && !r.hold ? `Held back a celebration at ${when(held.at)}` : null].filter(Boolean).join(' · ')),
+        icon('chevron', 14))
+      : null;
     mount(lightsNow,
       h('div', {class: 'panel-head'}, h('div', {class: 'h2'}, h('div', {class: 'eyebrow', style: 'margin-bottom:6px'}, 'On the lights'),
         h('span', {class: 'now-what'}, s.playing ? eq() : h('span', {class: ['dot', (g && g.state === 'in') || s.theme_now ? 'ok' : '']}), what)),
-      s.paused_until ? null : pause),
+      s.paused_until || r.vacation ? null : pause),
       h('div', {class: 'panel-body stack-sm'},
+        rules,
         bits.length ? h('div', {class: 'muted small'}, bits.join(' · ')) : h('div', {class: 'muted small'}, 'No lights picked yet. ', h('a', {href: '#/lights'}, 'Pick lights')),
-        s.paused_until ? null : g
+        s.paused_until || r.vacation ? null : g
           ? h('div', {class: 'row-wrap', style: 'margin-top:6px'},
             h('button', {class: 'btn btn-sm', onClick: async () => { await act('mute'); refreshStatus(); }}, icon('power', 15), 'Lights off for this game'))
           : s.next_game ? h('div', {class: 'row-wrap', style: 'margin-top:6px'},

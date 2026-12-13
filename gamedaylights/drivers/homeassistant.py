@@ -16,6 +16,8 @@ Commands go Home Assistant -> Zigbee/Z-Wave radio -> light, which is far slower 
 celebrations (shows.py) send a few commands a second at most and let each bulb fade itself (`transition`).
 Lights play in map order (lightmap.py: the engine sets `place`), so the team look and a dance alternate
 between neighbours; a moment can leave some lights out (`skip`), which then stay as they are.
+House rules (rules.py) can make a room quiet: its team lights (`quiet`) go back to how they were and sit
+everything out until the quiet time is over, then join the team look again.
 Team lights are saved before the game and put back exactly afterwards (colour mode, colour, brightness, on/off).
 """
 import json
@@ -126,6 +128,7 @@ class HomeAssistant(SceneDriver):
         self.kinds = {}            # flash entity -> kind(): how it can flash
         self.gen, self.flashing, self.home = 0, False, None
         self.place = dict          # () -> {light: rank on the map}; the engine points it at the light map
+        self.quiet = set()         # lights in a quiet room right now (house rules): left alone
         self.speaker_ids = list(cfg.get("speakers") or [])
         self.announce = set()      # speakers that play over what's on
         self.volume = int(cfg.get("volume", 40))
@@ -194,7 +197,7 @@ class HomeAssistant(SceneDriver):
             return
         if self.saved is None:   # else: never restored (restart mid-game), the saved state is still the real one
             lights = self.api.lights()
-            self.saved = {i: snapshot(lights[i]) for i in self.team_ids if i in lights}
+            self.saved = {i: snapshot(lights[i]) for i in self.team_ids if i in lights and i not in self.quiet}
             log(f"{self.name}: saved {len(self.saved)} light(s)")
         self.active = True
 
@@ -207,7 +210,40 @@ class HomeAssistant(SceneDriver):
         if not self.active:
             return
         b, a = palette["hue"]
-        self.on(self.ordered(self.team_ids), b, transition=transition, split=a)
+        self.on(self.ordered(self.team_ids, self.quiet), b, transition=transition, split=a)
+
+    def set_quiet(self, ids):
+        """The lights in a quiet room now (house rules). Ones that just went quiet go back to how they were;
+        ones whose quiet time is over join the team look again."""
+        ids = set(ids)
+        gone, back = ids - self.quiet, self.quiet - ids
+        if not gone and not back:
+            return
+        self.quiet = ids
+        if not self.active or not self.ok:
+            return
+        saved = dict(self.saved or {})
+        for i in self.team_ids:
+            s = saved.pop(i, None) if i in gone else None
+            for service, body in restore_calls(i, s) if s else ():
+                self._call(service, body)
+        back = [i for i in self.team_ids if i in back]
+        if back:
+            try:
+                lights = self.api.lights()
+                saved.update({i: snapshot(lights[i]) for i in back if i in lights})
+            except Exception as e:
+                log("home assistant error:", e)
+                back = []
+        self.saved = saved
+        if back and self.home:
+            b, a = self.home["hue"]
+            self.on(self.ordered(back), b, transition=1.5, split=a)
+        quieted = sum(i in gone for i in self.team_ids)
+        parts = ([f"{quieted} light(s) back to how they were"] if quieted else []) + \
+                ([f"{len(back)} back in team colours"] if back else [])
+        if parts:
+            log(f"{self.name}: quiet rooms: " + ", ".join(parts))
 
     def release(self):
         self.gen += 1
@@ -237,6 +273,7 @@ class HomeAssistant(SceneDriver):
         if not self.ok or show is None:
             return
         plan = shows.compile(show, palette, shows.play_length(show, eff.length) if length is None else length)
+        skip = set(skip) | self.quiet
         team, flash = self.ordered(self.team_ids, skip), self.ordered(self.flash_ids, skip)
         if plan["flash"] and flash and not self.flashing:
             threading.Thread(target=self._flash, args=(plan, flash), daemon=True).start()
@@ -459,6 +496,32 @@ def list_speakers(host, token):
         out.append({"id": i, "name": a.get("friendly_name") or i, "room": areas.get(i, ""),
                     "announce": bool(int(a.get("supported_features") or 0) & ANNOUNCE)})
     return sorted(out, key=lambda l: (l["room"] or "~", l["name"].lower()))
+
+
+ENTITIES_TPL = """{%- for s in states -%}{%- if s.domain in DOMAINS -%}
+{{ s.entity_id }}\t{{ area_name(s.entity_id) or '' }}
+{% endif -%}{%- endfor -%}"""
+
+
+def list_entities(host, token, domains):
+    """Entities of some domains (for the house rules' pickers: bed sensors, a vacation switch), with their
+    state, device class and room. domains: fixed names from rules.py, never user input."""
+    api = API(host, token)
+    rows = [s for s in api.get("states") if s["entity_id"].split(".", 1)[0] in domains]
+    rooms = {}
+    try:
+        for line in api.template(ENTITIES_TPL.replace("DOMAINS", json.dumps(list(domains)))).splitlines():
+            if "\t" in line:
+                i, area = line.split("\t", 1)
+                rooms[i.strip()] = area.strip()
+    except Exception as e:
+        log("home assistant areas:", e)
+    out = []
+    for st in rows:
+        a = st.get("attributes") or {}
+        out.append({"id": st["entity_id"], "name": a.get("friendly_name") or st["entity_id"],
+                    "state": st.get("state"), "class": a.get("device_class"), "room": rooms.get(st["entity_id"], "")})
+    return sorted(out, key=lambda x: x["name"].lower())
 
 
 def identify(host, token, entity):

@@ -79,10 +79,29 @@ const ROLES = {
   'light.living_room_shelf': 'team', 'light.family_room_twinkly': 'team', 'light.bar_neon': 'flash',
   'switch.bar_goal_light': 'flash', 'light.kitchen_under_cabinet': 'flash', 'light.living_room_floor_lamp': 'flash',
   'light.bar_pendants': 'flash', 'light.entry_sconces': 'flash',
+  'light.primary_bedroom_lamp_left': 'team', 'light.primary_bedroom_lamp_right': 'team', 'light.kids_room_stars': 'flash',
 };
 
 const THEMES = {x_candy: 'Candy cane', x_warm: 'Warm white', x_vintage: 'Vintage', x_snow: 'Snowfall', x_garland: 'Garland & star', x_aurora: 'Northern lights', x_rainbow: 'Rainbow', x_fire: 'Yule log', x_icicles: 'Icicles', x_ornaments: 'Ornaments'};
 const THEME_COLOURS = {x_candy: ['#ff0000', '#ffffff', '#ff0000', '#ffffff', '#ff0000'], x_warm: ['#ffaa50', '#ffaa50', '#ffaa50', '#ffaa50', '#ffaa50'], x_vintage: ['#ff0000', '#00a028', '#003cff', '#ff6e00', '#ffb428'], x_snow: ['#0a145a', '#ffffff', '#0a145a', '#ffffff', '#0a145a'], x_garland: ['#00a028', '#ffb428', '#00a028', '#ff0000', '#ffb428'], x_aurora: ['#00ff5a', '#00c8b4', '#7800ff', '#00c8b4', '#00ff5a'], x_rainbow: ['#ff0000', '#ff8c00', '#00c800', '#0050ff', '#a000ff'], x_fire: ['#ff3c00', '#ff7800', '#ff1e00', '#ff8c0a', '#ff3c00'], x_icicles: ['#96c8ff', '#ffffff', '#96c8ff', '#ffffff', '#96c8ff'], x_ornaments: ['#ff0000', '#ffb428', '#0050ff', '#00a028', '#c800c8']};
+
+// house rules: two bed sensors, a vacation toggle, Limelight installed, two quiet rooms
+const SENSORS = [
+  {id: 'binary_sensor.bed_my_side', name: 'Bed: my side', state: 'off', class: 'occupancy', room: 'Primary bedroom'},
+  {id: 'binary_sensor.bed_partner_side', name: 'Bed: partner’s side', state: 'on', class: 'occupancy', room: 'Primary bedroom'},
+  {id: 'input_boolean.goodnight', name: 'Goodnight mode', state: 'off', class: null, room: ''},
+  {id: 'binary_sensor.front_door', name: 'Front door', state: 'off', class: 'door', room: 'Entry'},
+  {id: 'binary_sensor.family_room_motion', name: 'Family room motion', state: 'on', class: 'motion', room: 'Family room'},
+  {id: 'binary_sensor.kids_room_window', name: 'Kids’ room window', state: 'off', class: 'window', room: "Kids' room"},
+  {id: 'switch.coffee_maker', name: 'Coffee maker', state: 'off', class: 'outlet', room: 'Kitchen'},
+];
+const VACATION = [
+  {id: 'input_boolean.vacation_mode', name: 'Vacation mode', state: 'off', class: null, room: ''},
+  {id: 'input_boolean.guest_mode', name: 'Guest mode', state: 'off', class: null, room: ''},
+  {id: 'input_boolean.goodnight', name: 'Goodnight mode', state: 'off', class: null, room: ''},
+  {id: 'alarm_control_panel.house', name: 'House alarm', state: 'disarmed', class: null, room: ''},
+  {id: 'switch.coffee_maker', name: 'Coffee maker', state: 'off', class: 'outlet', room: 'Kitchen'},
+];
 
 export function createMock() {
   const t0 = Date.now() / 1000;
@@ -111,6 +130,26 @@ export function createMock() {
     'football:challenge': ['light.living_room_tv_lightstrip', 'light.living_room_shelf', 'light.kitchen_under_cabinet', 'light.living_room_floor_lamp', 'light.entry_sconces'],
     opp: ['light.kitchen_under_cabinet', 'light.entry_sconces', 'tw1']};
   let lightMap = {rooms: {}, pins: {}};   // laid out by the page the first time, like a real install
+  let rules = {bed: {ids: ['binary_sensor.bed_my_side', 'binary_sensor.bed_partner_side'], need: 'all'}, vacation: 'input_boolean.vacation_mode',
+    limelight: true, quiet: {primary_bedroom: {from: '22:00', to: '07:00'}, kids_room: {from: '19:30', to: '07:30'}}};
+  let pausedUntil = null;
+  const held = {what: 'flag', why: 'A Limelight show is playing', at: Date.now() / 1000 - 1500};
+  const hhmm = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const inWindow = (n, f, t) => (f === t ? true : f < t ? f <= n && n < t : n >= f || n < t);
+  const ruleNow = () => {
+    const ents = Object.fromEntries([...SENSORS, ...VACATION].map((e) => [e.id, e]));
+    const yes = (id) => (id.startsWith('alarm_control_panel.') ? ents[id]?.state === 'armed_vacation' : ents[id]?.state === 'on');
+    const b = rules.bed.ids;
+    const inBed = b.filter(yes);
+    const hold = b.length && (rules.bed.need === 'all' ? inBed.length === b.length : inBed.length)
+      ? (b.length < 2 ? 'Bedtime' : rules.bed.need === 'all' ? 'Everyone’s in bed' : 'Someone’s in bed') : null;
+    const clock = hhmm();
+    const quiet = Object.entries(rules.quiet).filter(([, q]) => inWindow(clock, q.from, q.to)).map(([a]) => a);
+    return {hold, vacation: !!(rules.vacation && yes(rules.vacation)), quiet_rooms: quiet, clock,
+      sensors: Object.fromEntries([...b, rules.vacation].filter(Boolean).map((id) => [id, {state: ents[id]?.state ?? null, name: ents[id]?.name || id, yes: yes(id)}])),
+      limelight: rules.limelight ? {state: 'idle', show: null} : null,
+      room_lights: {}, room_names: Object.fromEntries(AREAS.map((a) => [a.id, a.name])), error: null};
+  };
   mine.push({id: 'my_whodey', name: 'Who Dey roar', about: '', length: 12, end: 'team', loop: false, lanes: {
     team: [{start: 0, dur: 1.2, fx: 'dark', ease: 0.6}, {start: 1.2, dur: 1.4, fx: 'glow', c1: 'primary', b1: 1, ease: 0.4},
       {start: 2.6, dur: 6, fx: 'dance', c1: 'primary', c2: 'secondary', b1: 1, rate: 1.4},
@@ -160,9 +199,11 @@ export function createMock() {
       clock: `${Math.floor(Math.max(0, clock - (now - t0)) / 60)}:${String(Math.floor(Math.max(0, clock - (now - t0)) % 60)).padStart(2, '0')} - 3rd`};
     const picked = Object.keys(roles).length;
     return {
-      version: '2.0.0-alpha.3', setup_done: cfg.setup_done, game: g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
+      version: '2.0.0-alpha.4', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
       feed_lag: 7, last_score: `+7 (${us}-${them})`, ago: Math.round(now - lastScoreAt), hist: hist().map(([a, c, p]) => [a, c, p]),
-      muted: false, skipped: null, paused_until: null,
+      muted: false, skipped: null, paused_until: pausedUntil,
+      rules: (() => { const n = ruleNow(); return {hold: n.hold, vacation: n.vacation ? 'Vacation mode' : null, quiet: n.quiet_rooms.map((a) => AREAS.find((x) => x.id === a)?.name || a),
+        quiet_ids: n.quiet_rooms, limelight: n.limelight?.state || null, held}; })(),
       next_game: {id: '402', abbr: 'DET', opp_abbr: 'TOR', start: now + 3600 * 26},
       cal: cal || '', pending_taps: 0, tap_label: 'Snap!', tap_help: 'Tap the instant you see the ball snapped on TV. Do it on 2-3 plays.',
       period_label: 'Q', periods: 4, has_clock: true, clock_up: false,
@@ -199,6 +240,9 @@ export function createMock() {
       return {};
     },
     map: (b) => { lightMap = JSON.parse(JSON.stringify(b.map)); return {map: lightMap}; },
+    rules: (b) => { rules = JSON.parse(JSON.stringify(b.rules)); return {rules, ha: true, now: ruleNow(), paused_until: pausedUntil, held}; },
+    pause: (b) => { pausedUntil = b.hours == null ? -1 : Date.now() / 1000 + b.hours * 3600; return {}; },
+    resume: () => { pausedUntil = null; return {}; },
     'shows/save': (b) => {
       const sh = JSON.parse(JSON.stringify(b.show));
       if (!sh.id || !sh.id.startsWith('my_')) sh.id = 'my_' + Math.random().toString(36).slice(2, 8);
@@ -217,6 +261,8 @@ export function createMock() {
     if (body !== undefined) return (POST[p] || (() => ({})))(body) || {};
     if (p === 'status') return status();
     if (p === 'celebrations') return celebrations();
+    if (p === 'rules') return {rules: JSON.parse(JSON.stringify(rules)), ha: true, now: ruleNow(), paused_until: pausedUntil, held};
+    if (p === 'ha/entities') return {bed: SENSORS, vacation: VACATION};
     if (p === 'config') return JSON.parse(JSON.stringify(cfg));
     if (p === 'teams') return {teams: (TEAMS[params.get('league')] || []).map((t) => ({...t, on: cfg.teams.includes(t.key)}))};
     if (p === 'ha/catalog') return {entities: ENTITIES.map((e) => ({...live(e), role: roles[e.id] || null})), floors: FLOORS, areas: AREAS, labels: LABELS, rich: true, device: 'ha1', options: {}, map: JSON.parse(JSON.stringify(lightMap))};

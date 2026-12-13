@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, colors, discovery, lightmap, shows, sounds
+from . import __version__, colors, discovery, lightmap, rules, shows, sounds
 from .config import DELAY_PRESETS
 from .drivers import TYPES
 from .drivers import homeassistant as ha_drv
@@ -138,7 +138,8 @@ class App:
             "last_score": e.status["last_score"], "ago": int(t - at) if at else None,
             "hist": [[round(t - a, 1), c, p] for a, c, p in e.status["hist"]],
             "muted": bool(self.state["muted"]), "skipped": self.state["muted"],
-            "paused_until": self.state["paused_until"] if e.paused() else None,
+            "paused_until": self.state["paused_until"] if e.paused(max_age=float("inf")) else None,
+            "rules": dict(e.rules.summary(), held=e.held if e.held and t - e.held["at"] < 600 else None),
             "next_game": {k: (e.status.get("next_game") or {}).get(k) for k in ("id", "abbr", "opp_abbr", "start")}
                          if e.status.get("next_game") else None, "cal": e.status["cal_msg"], "pending_taps": len(e.status["taps"]),
             "tap_label": lg.tap_label, "tap_help": lg.tap_help, "period_label": lg.period_label,
@@ -187,6 +188,20 @@ class App:
                            if x["type"] == "twinkly" and x.get("enabled", True)],
                 "map": lightmap.get(cfg), "ha": d.get("id"),
                 "fx": list(shows.FX), "min_rate": shows.MIN_RATE, "max_length": shows.MAX_LENGTH}
+
+    def house_rules(self, fresh=True):
+        """For the House rules page: the rules, and what each one says right now."""
+        e = self.engine
+        res = e.rules.check(5 if fresh else float("inf"))
+        det = e.rules.detail
+        return {"rules": rules.get(self.cfg), "ha": bool(e.ha_config()),
+                "now": {"hold": res["hold"], "vacation": res["vacation"], "quiet_rooms": res["quiet_rooms"],
+                        "clock": det.get("now"), "sensors": det.get("states") or {},
+                        "limelight": det.get("limelight"), "room_lights": det.get("room_lights") or {},
+                        "room_names": det.get("rooms") or {},
+                        "error": det.get("error")},
+                "paused_until": self.state["paused_until"] if e.paused(max_age=float("inf")) else None,
+                "held": e.held}
 
     def teams(self, league):
         lg = LEAGUES[league]
@@ -251,6 +266,15 @@ def make_handler(app):
                     return self.reply({"teams": app.teams(q.get("league", "nfl"))})
                 if p == "/api/celebrations":
                     return self.reply(app.celebrations())
+                if p == "/api/rules":
+                    return self.reply(app.house_rules())
+                if p == "/api/ha/entities":   # the house rules' pickers: {"bed": [...], "vacation": [...]}
+                    d = app.ha_device(q.get("id"))
+                    if not d or not d.get("key"):
+                        return self.reply({"error": "Home Assistant isn't connected"}, 400)
+                    every = ha_drv.list_entities(d["host"], d["key"], tuple(dict.fromkeys(rules.BED_DOMAINS + rules.VACATION_DOMAINS)))
+                    return self.reply({"bed": [x for x in every if x["id"].split(".", 1)[0] in rules.BED_DOMAINS],
+                                       "vacation": [x for x in every if x["id"].split(".", 1)[0] in rules.VACATION_DOMAINS]})
                 if p == "/api/preview":
                     return self.reply({"devices": [{"id": d.id, "name": d.name, "colors": d.last,
                                                     "y": [round(v, 3) for v in d.y], "a": [round(v, 3) for v in d.a]}
@@ -376,6 +400,11 @@ def make_handler(app):
                     shows.choose(cfg, str(b.get("moment") or ""), b.get("show"))
                 if "left_out" in b:
                     shows.set_left_out(cfg, b.get("moment"), b["left_out"] if isinstance(b["left_out"], list) else [])
+            elif p == "/api/rules":   # house rules: {"rules": {bed, vacation, limelight, quiet}}
+                r = rules.save(cfg, b.get("rules"))
+                e.rules.at = 0   # check them again now
+                log("house rules saved")
+                return dict(app.house_rules(), rules=r)
             elif p == "/api/map":   # the light map: {"rooms": {...}, "pins": {...}}
                 return {"map": lightmap.save(cfg, b.get("map"))}
             elif p == "/api/shows/save":

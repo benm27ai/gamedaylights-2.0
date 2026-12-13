@@ -29,6 +29,18 @@ Settings are stored in the add-on's private data folder and are included in Home
 The lights GamedayLights controls should not be changed by Home Assistant automations during a game:
 GamedayLights saves each light's state before the game and puts it back afterwards.
 
+## House rules
+
+The **House rules** page holds the lights back when they'd be unwelcome:
+
+- **Bedtime:** pick your bed or sleep sensors (a bed sensor, a "goodnight" helper, a sleep-mode switch).
+  Once everyone's in bed (or anyone, if you choose), scores don't set off celebrations or sounds.
+- **Vacation mode:** turn it on for a while, or follow a switch, helper or alarm panel (armed for
+  vacation) that your own vacation routine already sets.
+- **Limelight shows:** while a Limelight show plays, scores don't interrupt it.
+- **Quiet rooms:** quiet hours for any area, such as the bedroom from 10 PM to 7 AM. Its lights sit games
+  out; quiet hours use Home Assistant's clock.
+
 ## Sounds and music
 
 **Sounds** (off until you turn them on in Settings › Sounds): speakers in Home Assistant (Sonos, Google

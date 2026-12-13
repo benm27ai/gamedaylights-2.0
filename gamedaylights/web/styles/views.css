@@ -23,6 +23,8 @@
   background: linear-gradient(90deg, var(--wash-l) 0 50%, var(--wash-r) 50% 100%);
   opacity: .9;
 }
+.scoreboard.is-away { --wash-l: #26303a; --wash-r: transparent; }   /* vacation: no team colours, just a cool hush */
+.scoreboard.is-away::before { display: none; }
 .scoreboard::after {   /* a faint field line */
   content: ''; position: absolute; left: 50%; top: 52px; bottom: 54px; width: 1px; z-index: -1;
   background: linear-gradient(180deg, transparent, rgba(255, 255, 255, .06), transparent);
@@ -738,6 +740,8 @@
   position: absolute; left: 8px; top: 6px; max-width: calc(100% - 14px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: 10px; font-weight: 640; letter-spacing: .09em; text-transform: uppercase; font-stretch: 112%; color: var(--text-3);
 }
+.fp-room.quiet { background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, .028) 0 5px, transparent 5px 11px); }
+.fp-room-note { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; color: var(--text-3); font-weight: 520; }
 .fp-edit .fp-room { cursor: grab; touch-action: none; }
 .fp-edit .fp-room:hover { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .26); }
 .fp-room:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
@@ -862,3 +866,80 @@
   .cb-stage-tools { margin-right: 8px; }
   .cb-stage-head { flex-wrap: wrap; gap: 8px; }
 }
+
+/* ---------- house rules ---------- */
+.rules-page .page-head .prose { margin-top: 6px; }
+.hr-body { display: flex; flex-direction: column; gap: 16px; max-width: 1180px; }
+.hr-now {
+  display: flex; align-items: center; gap: 14px; padding: 14px 18px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--highlight);
+}
+.hr-now-ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--ok-soft); color: var(--ok); }
+.hr-now-ic.warn { background: var(--warn-soft); color: var(--warn); }
+.hr-now-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.hr-now-text b { font-weight: 620; color: var(--text); }
+.hr-now-sub { font-size: var(--fs-sm); color: var(--text-3); }
+.hr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.hr-grid > .panel { margin: 0; }
+.hr-quiet, .hr-limelight { grid-column: 1 / -1; }
+.hr-limelight .hr-card-body { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 24px; }
+.hr-head { display: flex; gap: 14px; align-items: flex-start; padding: 18px var(--pad) 0; }
+.hr-ic {
+  width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none;
+  background: var(--surface-3); border: 1px solid var(--line-2); color: var(--text-2);
+}
+.hr-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; padding-top: 1px; }
+.hr-titles .hint { line-height: 1.5; max-width: 52ch; text-wrap: pretty; }
+.hr-state { flex: none; padding-top: 2px; }
+.hr-card-body { padding: 16px var(--pad) var(--pad); display: flex; flex-direction: column; gap: 14px; }
+.hr-rows { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg-deep); }
+.hr-row { display: flex; align-items: center; gap: 12px; padding: 9px 8px 9px 12px; min-height: 52px; }
+.hr-row + .hr-row { border-top: 1px solid var(--line); }
+.hr-row-ic { color: var(--text-3); display: grid; flex: none; }
+.hr-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hr-row-text b { font-weight: 580; color: var(--text); }
+.hr-row-text .mono { font-family: var(--mono); font-size: var(--fs-xs); }
+.hr-empty { margin: 0; font-size: var(--fs-sm); color: var(--text-3); line-height: 1.55; text-wrap: pretty; }
+.hr-line { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; }
+.hr-line-label { font-size: var(--fs-sm); color: var(--text-2); font-weight: 560; }
+.hr-follow { padding-top: 14px; border-top: 1px solid var(--line); }
+.hr-follow .select { flex: 1 1 220px; max-width: 340px; }
+.hr-live { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--text); font-weight: 560; }
+.hr-rooms { columns: 2; column-gap: 32px; }
+.hr-room { display: flex; flex-direction: column; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); break-inside: avoid; }
+.hr-room-main { display: flex; align-items: center; gap: 12px; min-height: 40px; }
+.hr-room-when { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hr-time { width: 116px; height: 34px; padding: 0 10px; font-variant-numeric: tabular-nums; color-scheme: dark; }
+.hr-allday { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; font-size: var(--fs-sm); color: var(--text-2); cursor: pointer; }
+.hr-allday input { accent-color: var(--accent); width: 16px; height: 16px; }
+.hr-loading { padding: 28px var(--pad); }
+.hr-search { flex: none; }
+.hr-pick-list { display: flex; flex-direction: column; margin: 0 -4px; }
+.hr-pick-group { padding: 16px 6px 6px; }
+.hr-pick { display: flex; align-items: center; gap: 12px; padding: 10px 6px; border-radius: var(--r-sm); cursor: pointer; }
+.hr-pick + .hr-pick { box-shadow: 0 -1px 0 var(--line); }
+.hr-pick:hover { background: var(--surface-2); }
+.hr-pick .check { flex: none; }
+
+@media (max-width: 960px) {
+  .hr-grid { grid-template-columns: minmax(0, 1fr); }
+  .hr-rooms { columns: 1; }
+}
+@media (max-width: 720px) {
+  .hr-now { padding: 12px 14px; align-items: flex-start; }
+  .hr-head { padding: 16px var(--pad) 0; gap: 12px; }
+  .hr-ic { width: 36px; height: 36px; border-radius: 10px; }
+  .hr-allday { margin-left: 0; }
+}
+
+/* game page: what house rules are doing */
+.gm-rules {
+  display: flex; align-items: center; gap: 10px; padding: 9px 12px; margin-bottom: 4px;
+  border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--line-2);
+  color: var(--text-2); font-size: var(--fs-sm); text-decoration: none; line-height: 1.4;
+}
+.gm-rules > span { flex: 1; min-width: 0; }
+.gm-rules > .i:first-child { color: var(--text-3); flex: none; }
+.gm-rules.hold > .i:first-child { color: var(--warn); }
+.gm-rules > .i:last-child { color: var(--text-3); flex: none; }
+.gm-rules:hover { border-color: var(--line-3); color: var(--text); }

@@ -1,5 +1,8 @@
 """Home Assistant driver against a fake Home Assistant REST API (no real lights)."""
+import base64
+import hashlib
 import json
+import struct
 import tempfile
 import threading
 import time
@@ -30,6 +33,10 @@ class FakeHA:
         }
         self.calls = []
         self.rich = True   # answers the catalog template (Home Assistant 2024.4+); False: too old, a 400
+        self.rules_answer = None   # what the house rules' template returns (rules.py)
+        self.templates = []        # templates it was asked
+        self.limelight = None      # Limelight's engine status over the websocket; None = not installed
+        self.ws_sessions = 0
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -49,7 +56,57 @@ class FakeHA:
                     return False
                 return True
 
+            # ---- the websocket API (server side of RFC 6455: unmasked frames out, masked frames in) ----
+            def ws_send(self, obj, split=False):
+                data = json.dumps(obj).encode()
+                parts = [data[:5], data[5:]] if split else [data]
+                for n, part in enumerate(parts):
+                    op = (0x1 if n == 0 else 0x0) | (0x80 if n == len(parts) - 1 else 0)
+                    ln = len(part)
+                    head = bytes([op, ln]) if ln < 126 else bytes([op, 126]) + struct.pack("!H", ln)
+                    self.wfile.write(head + part)
+
+            def ws_recv(self):
+                b0, b1 = self.rfile.read(2)
+                n = b1 & 0x7F
+                if n == 126:
+                    n = struct.unpack("!H", self.rfile.read(2))[0]
+                mask = self.rfile.read(4)
+                data = bytes(b ^ mask[i % 4] for i, b in enumerate(self.rfile.read(n)))
+                return None if b0 & 0x0F == 0x8 else json.loads(data) if b0 & 0x0F == 0x1 else {}
+
+            def websocket(self):
+                fake.ws_sessions += 1
+                acc = base64.b64encode(hashlib.sha1((self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+                self.send_response(101)
+                self.send_header("Upgrade", "websocket")
+                self.send_header("Connection", "Upgrade")
+                self.send_header("Sec-WebSocket-Accept", acc)
+                self.end_headers()
+                self.ws_send({"type": "auth_required", "ha_version": "2026.12.0"})
+                m = self.ws_recv()
+                if m.get("access_token") != TOKEN:
+                    return self.ws_send({"type": "auth_invalid", "message": "Invalid access token"})
+                self.ws_send({"type": "auth_ok"})
+                self.wfile.write(bytes([0x89, 2]) + b"hi")   # a ping: the client must answer and carry on
+                while True:
+                    m = self.ws_recv()
+                    if m is None:
+                        return
+                    if m == {}:
+                        continue   # (its pong)
+                    if fake.limelight is None:
+                        self.ws_send({"id": m["id"], "type": "result", "success": False,
+                                      "error": {"code": "unknown_command", "message": "Unknown command."}})
+                    elif m["type"] == "limelight/engine/status":
+                        self.ws_send({"id": m["id"], "type": "result", "success": True, "result": fake.limelight}, split=True)
+                    elif m["type"] == "limelight/shows/list":
+                        self.ws_send({"id": m["id"], "type": "result", "success": True,
+                                      "result": [{"id": "s1", "name": "Holiday show", "rev": 3}]})
+
             def do_GET(self):
+                if self.path == "/api/websocket" and self.headers.get("Upgrade") == "websocket":
+                    return self.websocket()
                 if self.path == "/manifest.json":
                     return self.send({"name": "Home Assistant", "short_name": "Assistant"})
                 if not self.authed():
@@ -68,6 +125,11 @@ class FakeHA:
                     return
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if self.path == "/api/template":
+                    fake.templates.append(body["template"])
+                    if "area_name(x)" in body["template"]:   # the house rules' check
+                        return self.send(json.dumps(fake.rules_answer), raw=True)
+                    if "s.domain in" in body["template"]:   # the house rules' pickers: rooms
+                        return self.send("binary_sensor.ben_bed\tBedroom\n", raw=True)
                     if "floors()" in body["template"]:
                         if not fake.rich:
                             return self.send({"message": "UndefinedError: 'floors' is undefined"}, 400)
@@ -188,6 +250,31 @@ class TestHomeAssistant(unittest.TestCase):
         sent = [b["entity_id"] for s, b in self.fake.calls[n:]]
         self.assertEqual(sent, [["light.bulb"], ["light.strip"]] * 2)   # the lamp sits this one out
         d.release()
+
+    def test_quiet_room_lights_go_back_and_come_back(self):
+        d = self.driver({"light.lamp": "team", "light.strip": "team"})
+        d.take_over()
+        pal = {"hue": [(0, 34, 68), (105, 190, 40)]}
+        d.team(pal)
+        L = self.fake.lights
+        self.assertEqual((L["light.strip"]["state"], L["light.lamp"]["attributes"]["color_mode"]), ("on", "rgb"))
+        d.set_quiet({"light.lamp"})   # the lamp's room is quiet now: back to how it was
+        self.assertEqual(L["light.lamp"]["attributes"]["color_temp_kelvin"], 2700)
+        self.assertEqual(L["light.lamp"]["attributes"]["color_mode"], "color_temp")
+        self.assertNotIn("light.lamp", self.state["saved"]["h"])
+        n = len(self.fake.calls)
+        d.team(pal)
+        d.effect(Effect("touchdown", 5), pal, pal, show={"length": 0.6, "lanes": {"team": [
+            {"start": 0, "dur": 0.6, "fx": "glow", "c1": "secondary"}]}})
+        time.sleep(0.4)
+        self.assertTrue(all("light.lamp" not in str(b["entity_id"]) for _, b in self.fake.calls[n:]))   # left alone
+        L["light.lamp"]["attributes"]["brightness"] = 60   # someone dimmed it meanwhile
+        d.set_quiet(set())   # quiet time's over: it joins in again
+        self.assertEqual(L["light.lamp"]["attributes"]["color_mode"], "rgb")
+        self.assertEqual(self.state["saved"]["h"]["light.lamp"]["bri"], 60)
+        time.sleep(1.0)
+        d.release()   # and goes back to how it was when it joined
+        self.assertEqual((L["light.lamp"]["attributes"]["brightness"], L["light.strip"]["state"]), (60, "off"))
 
     def test_interrupt_stops_a_celebration(self):
         d = self.driver({"light.lamp": "team"})

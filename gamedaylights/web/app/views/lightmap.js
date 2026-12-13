@@ -7,6 +7,7 @@ import {h, icon, mount, plural, debounce} from '../dom.js';
 import {api, act, toast} from '../api.js';
 import {seg, empty, swatch} from '../components.js';
 import {hexToRgb} from '../color.js';
+import {store} from '../store.js';
 import * as S from '../shows.js';
 import {createPlan, autoLayout, rank, arrange, W, H} from '../floorplan.js';
 
@@ -152,6 +153,8 @@ export function render(root) {
         if (sel) { sel = null; refreshPlan(); drawSide(); }
       },
       pinClass: (id) => [id === sel && 'sel', preview && isOut(id) && 'out'].filter(Boolean).join(' '),
+      roomClass: (id) => ((store.status?.rules?.quiet_ids || []).includes(id) ? 'quiet' : ''),
+      roomNote: (id) => ((store.status?.rules?.quiet_ids || []).includes(id) ? 'Quiet now' : null),
       pinTitle: (id) => `${byId(id)?.name || id}${preview && isOut(id) ? ' (sits this one out)' : ''}`});
     const floorTabs = floors.length > 1 ? seg(floors.map((f) => [f.id, f.name]), floor, (v) => { floor = v; sel = null; refreshPlan(); drawSide(); }, 'seg-sm lm-floors') : h('span', {class: 'eyebrow'}, floors[0].name);
     mount(body,

@@ -4,7 +4,7 @@
 // (views/stage.js there), turned to look down on a floor plan: each light washes its own room.
 // Saved as {rooms: {area: {x, y, w, h}}, pins: {light: {x, y, f}}} on a W x H grid (gamedaylights/lightmap.py).
 
-import {h} from './dom.js';
+import {h, icon} from './dom.js';
 
 export const W = 24, H = 16;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -74,7 +74,7 @@ export function autoLayout(map, rooms, lights) {
 
 /**
  * opts: {map, floor, rooms: [{id, name, floor}], lights: [{id, name, area}], editable, labels,
- *        onChange(map), onPinClick(id), onPlanClick({x, y}), pinClass(id), pinTitle(id)}
+ *        onChange(map), onPinClick(id), onPlanClick({x, y}), pinClass(id), pinTitle(id), roomClass(id), roomNote(id)}
  * Returns {el, set(opts), paint(stateOf), destroy()}. stateOf(id) -> {rgb: [r, g, b], bri} | null (off).
  */
 export function createPlan(opts) {
@@ -123,9 +123,10 @@ export function createPlan(opts) {
     el.style.setProperty('--gw', view.w);
     el.style.setProperty('--gh', view.h);
     roomsEl.replaceChildren(...rooms.map((r) => {
-      const node = h('div', {class: 'fp-room', dataset: {room: r.id},
-        ...(o.editable ? {tabindex: 0, 'aria-label': `${r.name}. Drag to move it; drag its corner, or Shift and the arrow keys, to resize it.`} : {})},
-      h('span', {class: 'fp-room-name'}, r.name),
+      const note = o.roomNote?.(r.id);
+      const node = h('div', {class: ['fp-room', o.roomClass?.(r.id)], dataset: {room: r.id},
+        ...(o.editable ? {tabindex: 0, 'aria-label': `${r.name}${note ? ` (${note})` : ''}. Drag to move it; drag its corner, or Shift and the arrow keys, to resize it.`} : {})},
+      h('span', {class: 'fp-room-name'}, r.name, note ? h('span', {class: 'fp-room-note'}, icon('moon', 11, 2), note) : null),
       o.editable ? h('span', {class: 'fp-grip', dataset: {grip: r.id}, 'aria-hidden': 'true'}) : null);
       place(node, map().rooms[r.id]);
       roomEls.set(r.id, node);
