@@ -17,8 +17,8 @@ import random
 import threading
 import time
 
-from . import colors, drivers, sounds
-from .effects import THEME_LENGTH, THEMES, Bars, Show, visualizer
+from . import colors, drivers, shows, sounds
+from .effects import THEME_LENGTH, THEMES, Bars, Effect, Show, visualizer
 from .config import data_dir
 from .leagues import LEAGUES, league_of
 from .util import log
@@ -211,19 +211,24 @@ class Engine:
 
     # ---------- effects ----------
     def play(self, league, kind, pal, home):
-        """Run one event effect on every device, in `pal` colours, then back to `home`."""
+        """Run one event on every device, in `pal` colours, then back to `home`: the pixel animation on
+        Twinkly and the preview, the celebration chosen for this moment (shows.py) on Home Assistant lights."""
         eff = league.effect(kind)
         pal = eff.palette(pal)
-        log(f"playing {kind} ({eff.length}s)")
+        show = shows.for_event(self.cfg, league, kind)
+        length = shows.play_length(show, eff.length)
+        if any(d.ok and d.active for d in self.pixels):
+            length = max(length, eff.length)
+        log(f"playing {kind}: {show['name']} ({length:.0f}s)")
         self.sound(league, kind, eff)
         self.status["playing"] = eff.label or kind
         self.keepalive(force=True)
         self.use(pal)
         for d in self.scenes:
             if d.ok and d.active:
-                self.safe(d.effect, eff, pal, home)
+                self.safe(d.effect, eff, pal, home, show, shows.play_length(show, eff.length))
         start = time.time()
-        done = self.frames(eff.pixels, eff.length, start, start + eff.length)
+        done = self.frames(eff.pixels, length, start, start + length)
         if not done:
             log(f"{kind} interrupted")
             for d in self.scenes:
@@ -231,6 +236,34 @@ class Engine:
         self.use(home)
         self.fade_out()
         self.status["playing"] = None
+
+    def try_show(self, show, key, game_id):
+        """The timeline editor's "Play on my lights": one celebration on the Home Assistant lights, in a team's
+        colours (`key`, or the game's), then straight back to how they were."""
+        show = shows.clean(show, keep_id=True)
+        g = self.status.get("game")
+        home = colors.palette(g["team"]) if game_id and g else colors.palette(key) if key else colors.DEFAULT
+        if not game_id:
+            self.take_over(pixels=False)
+            for d in self.scenes:
+                self.safe(d.team, home)
+            time.sleep(1.2)   # let them settle into the team colours first
+        length = min(30.0, show["length"] * (2 if show["loop"] else 1))   # a looping one: twice round
+        self.status["playing"] = show["name"]
+        eff = Effect("pulse", length, label=show["name"])
+        for d in self.scenes:
+            if d.ok and d.active:
+                self.safe(d.effect, eff, home, home, show, length)
+        start = time.time()
+        while time.time() < start + length + (1.6 if show["end"] == "team" else 0.2):
+            if self.requests:
+                for d in self.scenes:
+                    self.safe(d.interrupt)
+                break
+            time.sleep(0.1)
+        self.status["playing"] = None
+        if not game_id:
+            self.release(pixels=False)
 
     def sound(self, league, kind, eff):
         """The event's sound on every speaker, if sound is on and one is picked for it."""
@@ -398,6 +431,9 @@ class Engine:
             # ---- requests from the phone page ----
             while self.requests:
                 r = self.requests.popleft()
+                if isinstance(r, tuple) and r[0] == "show":   # the timeline editor's "Play on my lights"
+                    self.try_show(r[1], r[2], game_id)
+                    continue
                 if r == "mute" and game_id:
                     self.state.update(muted=game_id)
                     queue.clear(); self.release(); game_id, win_until, self.status["game"] = None, 0, None

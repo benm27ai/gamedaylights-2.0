@@ -23,8 +23,12 @@ stay in team colours. Between games, pick an ambient theme, or let the lights da
   on-off and what's on now; pick a whole room at once; see each light's colour live; blink one to find it.
   Groups are hidden by default so no bulb is driven twice. Switches can join in: a plug with a goal lamp
   on it flashes on scores.
-- **Two roles for a light:** **team colours** (the whole game, and the full show on every score) or
-  **flash on scores** (left as it is, with a quick flash when your team scores).
+- **Two roles for a light:** **team colours** (the whole game, and the full celebration on every score)
+  or **flash on scores** (left as it is, and joins in when your team scores if it's on).
+- **Smooth celebrations, and a timeline to make your own:** every change fades on the bulb itself and
+  nothing flashes faster than about once a second. Pick a celebration for each moment (touchdown, goal,
+  kickoff, win ...), or open one in the timeline editor: drag blocks (glow, breathe, dance, fade, flash,
+  dark) on a lane per light role, preview it on your own lights in the page, then play it for real.
 - **Leagues:** NFL, college football, NHL, NBA, WNBA, MLB, and soccer from the Premier League and MLS to
   the World Cup, with the cups and international competitions in between.
 - **Each sport celebrates its own way:** touchdowns and field goals; the goal lamp; lead changes, runs and
@@ -104,18 +108,19 @@ gave one, so keep that folder private. The web page has no login: run it on your
 
 Plain HTML, CSS and JavaScript modules in [`gamedaylights/web`](gamedaylights/web), with no build step
 and no dependencies, like the Python side. Its `h()` helper has the same signature as
-[Limelight](https://github.com/benm27ai/limelight)'s, so views can move between the two apps; the timeline
-editor is planned to come over from there.
+[Limelight](https://github.com/benm27ai/limelight)'s, so views can move between the two apps; the
+celebrations timeline follows Limelight's.
 
 - `styles/tokens.css`: colours, type, spacing and motion. The accent follows the team that's playing,
   worked out in OKLCH so it stays readable on dark backgrounds.
-- `app/views/`: one file per page (Game, Lights, Teams, Settings, Setup).
+- `app/views/`: one file per page (Game, Lights, Celebrations, Teams, Settings, Setup).
+- `app/shows.js`: the browser's copy of `gamedaylights/shows.py`, for the timeline's preview.
 - `app/mock.js`: the made-up house and game behind `?demo`.
 
 ## What's next
 
-From [SPEC.md](SPEC.md), in order: a light map, roles and behaviours per event, a timeline editor (from
-Limelight), house rules, and a kitchen-tablet card for Home Assistant.
+From [SPEC.md](SPEC.md), in order: a light map (with a lane per role on the timeline), house rules, sounds
+on the timeline, and a kitchen-tablet card for Home Assistant.
 
 ## Disclaimer
 

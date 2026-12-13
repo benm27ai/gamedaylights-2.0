@@ -175,5 +175,29 @@ class TestFade(unittest.TestCase):
         self.assertEqual(int(dev.last[2:4], 16), 0)                 # then just the new picture
 
 
+class TestCelebrations(unittest.TestCase):
+    def test_each_moment_plays_its_show(self):
+        d = Path(tempfile.mkdtemp())
+        cfg, state = Config(d / "config.json"), State(d / "state.json")
+        cfg.update(teams=["nfl:SEA"], celebrations={"football:fg": "nod"})
+        e = eng.Engine(cfg, state)
+        calls = []
+
+        class Scene:
+            ok = active = True
+            def effect(self, eff, pal, home, show, length):
+                calls.append((eff.label, show["id"], length))
+            def interrupt(self):
+                pass
+        e.load_devices()
+        e.scenes = [Scene()]
+        e.frames = lambda *a: True   # no pixel devices to draw
+        nfl = LEAGUES["nfl"]
+        pal = {"hue": [(0, 34, 68), (105, 190, 40)]}
+        for kind in ("td", "fg", "win"):
+            e.play(nfl, kind, dict(pal, base=(0, 0, 0, 0)), pal)
+        self.assertEqual(calls, [("Touchdown", "swell", 13.0), ("Field goal", "nod", 3.0), ("Win", "victory", 120.0)])
+
+
 if __name__ == "__main__":
     unittest.main()

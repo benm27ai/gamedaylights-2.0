@@ -102,6 +102,35 @@ export function createMock() {
       {id: 'nhl', name: 'NHL', sport: 'Hockey'}, {id: 'nba', name: 'NBA', sport: 'Basketball'}, {id: 'wnba', name: 'WNBA', sport: 'Basketball'},
       {id: 'mlb', name: 'MLB', sport: 'Baseball'}, {id: 'eng.1', name: 'Premier League', sport: 'Soccer'}, {id: 'usa.1', name: 'MLS', sport: 'Soccer'}],
   };
+  // celebrations: the real built-in shows (presets.json), the moments for the demo's sports, your own shows
+  const presets = fetch('presets.json').then((r) => r.json()).then((j) => j.shows.map((x) => ({...x, builtin: true})));
+  const mine = [];
+  const chosen = {'football:td': 'my_whodey'};
+  mine.push({id: 'my_whodey', name: 'Who Dey roar', about: '', length: 12, end: 'team', loop: false, lanes: {
+    team: [{start: 0, dur: 1.2, fx: 'dark', ease: 0.6}, {start: 1.2, dur: 1.4, fx: 'glow', c1: 'primary', b1: 1, ease: 0.4},
+      {start: 2.6, dur: 6, fx: 'dance', c1: 'primary', c2: 'secondary', b1: 1, rate: 1.4},
+      {start: 8.6, dur: 3.4, fx: 'breathe', c1: 'primary', c2: 'primary', b1: 1, b2: 0.45, rate: 2.2}],
+    flash: [{start: 1.2, dur: 4, fx: 'flash', c1: 'primary', c2: 'primary', b1: 1, b2: 0.3, rate: 1}]}});
+  const M = (key, label, group, def, league, kind) => ({key, label, group, default: def, try: {league, kind}});
+  const MOMENTS = [
+    M('football:kickoff', 'Kickoff', 'Football', 'sunrise', 'nfl', 'kickoff'), M('football:td', 'Touchdown', 'Football', 'swell', 'nfl', 'td'),
+    M('football:fg', 'Field goal', 'Football', 'glow', 'nfl', 'fg'), M('football:pat', 'Extra point', 'Football', 'nod', 'nfl', 'pat'),
+    M('football:two', 'Two-point / safety', 'Football', 'glow', 'nfl', 'two'), M('football:flag', 'Penalty flag', 'Football', 'flagwave', 'nfl', 'flag'),
+    M('football:challenge', 'Challenge flag', 'Football', 'flagwave', 'nfl', 'challenge'),
+    M('hockey:puckdrop', 'Puck drop', 'Hockey', 'sunrise', 'nhl', 'puckdrop'), M('hockey:goal', 'Goal', 'Hockey', 'swell', 'nhl', 'goal'),
+    M('soccer:kickoff', 'Kick-off', 'Soccer', 'sunrise', 'eng.1', 'kickoff'), M('soccer:goal', 'Goal', 'Soccer', 'swell', 'eng.1', 'goal'),
+    M('opp', 'Their score', 'Every game', 'glow', 'nfl', 'opp_td'), M('win', 'Win', 'Every game', 'victory', 'nfl', 'win_short'),
+    M('loss', 'Loss', 'Every game', 'fadeout', 'nfl', 'loss'),
+  ];
+  const celebrations = async () => ({
+    moments: MOMENTS.map((m) => ({...m, show: chosen[m.key] || null})),
+    shows: [...(await presets), ...mine],
+    palettes: [{key: 'nfl:CIN', name: 'Cincinnati Bengals', primary: '#ff5014', secondary: '#ffffff'},
+      {key: 'nhl:DET', name: 'Detroit Red Wings', primary: '#ff1430', secondary: '#ffffff'},
+      {key: 'eng.1:ARS', name: 'Arsenal', primary: '#ff0107', secondary: '#ffffff'}],
+    lights: {team: Object.keys(roles).filter((k) => roles[k] === 'team'), flash: Object.keys(roles).filter((k) => roles[k] === 'flash')},
+  });
+
   let us = 24, them = 17, clock = 252, playing = null, playingUntil = 0, lastScoreAt = t0 - 94, cal = '', delay = 38;
   const hist = () => {
     const now = Date.now() / 1000, el = now - t0;
@@ -125,7 +154,7 @@ export function createMock() {
       clock: `${Math.floor(Math.max(0, clock - (now - t0)) / 60)}:${String(Math.floor(Math.max(0, clock - (now - t0)) % 60)).padStart(2, '0')} - 3rd`};
     const picked = Object.keys(roles).length;
     return {
-      version: '2.0.0-dev', setup_done: cfg.setup_done, game: g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
+      version: '2.0.0-dev.2', setup_done: cfg.setup_done, game: g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
       feed_lag: 7, last_score: `+7 (${us}-${them})`, ago: Math.round(now - lastScoreAt), hist: hist().map(([a, c, p]) => [a, c, p]),
       muted: false, skipped: null, paused_until: null,
       next_game: {id: '402', abbr: 'DET', opp_abbr: 'TOR', start: now + 3600 * 26},
@@ -158,6 +187,16 @@ export function createMock() {
     theme: (b) => { cfg.theme = b.v === 'off' ? null : b.v; return {}; },
     identify: () => ({}),
     sound: (b) => { Object.assign(cfg.sound, b); return {}; },
+    celebrations: (b) => { if (b.show) chosen[b.moment] = b.show; else delete chosen[b.moment]; return {}; },
+    'shows/save': (b) => {
+      const sh = JSON.parse(JSON.stringify(b.show));
+      if (!sh.id || !sh.id.startsWith('my_')) sh.id = 'my_' + Math.random().toString(36).slice(2, 8);
+      const i = mine.findIndex((x) => x.id === sh.id);
+      if (i < 0) mine.push(sh); else mine[i] = sh;
+      return {show: sh, msg: `Saved \u201c${sh.name}\u201d.`};
+    },
+    'shows/delete': (b) => { const i = mine.findIndex((x) => x.id === b.id); if (i >= 0) mine.splice(i, 1); for (const k of Object.keys(chosen)) if (chosen[k] === b.id) delete chosen[k]; return {}; },
+    'shows/try': (b) => { playing = b.show?.name || 'Celebration'; playingUntil = Date.now() / 1000 + (b.show?.length || 8); return {}; },
   };
 
   return async (path, body) => {
@@ -166,6 +205,7 @@ export function createMock() {
     const params = new URLSearchParams(q || '');
     if (body !== undefined) return (POST[p] || (() => ({})))(body) || {};
     if (p === 'status') return status();
+    if (p === 'celebrations') return celebrations();
     if (p === 'config') return JSON.parse(JSON.stringify(cfg));
     if (p === 'teams') return {teams: (TEAMS[params.get('league')] || []).map((t) => ({...t, on: cfg.teams.includes(t.key)}))};
     if (p === 'ha/catalog') return {entities: ENTITIES.map((e) => ({...live(e), role: roles[e.id] || null})), floors: FLOORS, areas: AREAS, labels: LABELS, rich: true, device: 'ha1', options: {}};

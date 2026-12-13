@@ -9,12 +9,14 @@ import {store, subscribe, refreshStatus, loadConfig} from './store.js';
 const NAV = [
   {id: 'game', label: 'Game', icon: 'game'},
   {id: 'lights', label: 'Lights', icon: 'bulb'},
+  {id: 'celebrations', label: 'Celebrations', short: 'Shows', icon: 'spark'},
   {id: 'teams', label: 'Teams', icon: 'shield'},
   {id: 'settings', label: 'Settings', icon: 'sliders'},
 ];
 const VIEWS = {
   game: () => import('./views/game.js'),
   lights: () => import('./views/lights.js'),
+  celebrations: () => import('./views/celebrations.js'),
   teams: () => import('./views/teams.js'),
   settings: () => import('./views/settings.js'),
   setup: () => import('./views/setup.js'),
@@ -31,7 +33,8 @@ function parseRoute() {
 export function go(path) { location.hash = '#/' + path; }
 
 function shell() {
-  const link = (n, cls) => h('a', {href: '#/' + n.id, class: cls, dataset: {id: n.id}}, icon(n.icon, n.id === 'game' ? 19 : 18), h('span', null, n.label),
+  const link = (n, cls) => h('a', {href: '#/' + n.id, class: cls, dataset: {id: n.id}}, icon(n.icon, n.id === 'game' ? 19 : 18),
+    h('span', null, cls === 'tab-link' && n.short ? n.short : n.label),
     cls === 'side-link' ? h('span', {class: 'count', dataset: {count: n.id}}) : null);
   const brand = () => h('a', {href: '#/game', class: 'brand', 'aria-label': 'GamedayLights'}, mark(30),
     h('span', {class: 'brand-name'}, 'Gameday', h('span', null, 'Lights')));

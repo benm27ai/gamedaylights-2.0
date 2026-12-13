@@ -5,16 +5,16 @@ Inside the Home Assistant add-on it needs no setup: the Supervisor hands the add
 Home Assistant URL and a long-lived access token (your profile page in Home Assistant, at the bottom).
 
 Each picked light gets a role:
-  team   team colours while the game is on, flashes on scores (colour lights only)
-  flash  left alone, except a quick flash on scores, only if it is on at the time: team colours on a colour
-         light, a bright-dim pulse on a white one, off-and-on on a plain on/off one. A switch (a goal lamp
-         on a smart plug, say) blinks whether it was on or not, then goes back to how it was.
+  team   team colours while the game is on, and the celebration's team lane (colour lights only)
+  flash  left alone, except for the celebration's flash lane, only if it is on at the time: colours on a
+         colour light, brightness on a white one, on/off on a plain one. A switch (a goal lamp on a smart
+         plug, say) joins in whether it was on or not. Each goes back to exactly how it was afterwards.
 Speakers: any media_player picked in "speakers" plays the game-day sounds (Sonos, Google Cast, HomePod via
 AirPlay, Echo via Alexa Media ...). Ones that support announcements play it over what's on, which dips
 and comes back; the rest stop, play the sound and don't resume.
-Commands go Home Assistant -> Zigbee/Z-Wave radio -> light, which is far slower than a LAN light, so effects
-here are simple: colour swaps and a slow pulse, never animations. Team lights are saved before the game and
-put back exactly afterwards (colour mode, colour, brightness, on/off).
+Commands go Home Assistant -> Zigbee/Z-Wave radio -> light, which is far slower than a LAN light, so the
+celebrations (shows.py) send a few commands a second at most and let each bulb fade itself (`transition`).
+Team lights are saved before the game and put back exactly afterwards (colour mode, colour, brightness, on/off).
 """
 import json
 import os
@@ -22,7 +22,7 @@ import threading
 import time
 import urllib.request
 
-from .. import colors
+from .. import colors, shows
 from ..util import USER_AGENT, http_json, log
 from .base import SceneDriver
 
@@ -30,7 +30,6 @@ SUPERVISOR = "supervisor"           # host value meaning "the Home Assistant thi
 SUPERVISOR_URL = "http://supervisor/core"
 COLOR_MODES = {"hs", "xy", "rgb", "rgbw", "rgbww"}
 ANNOUNCE = 1048576                  # MediaPlayerEntityFeature.MEDIA_ANNOUNCE
-STEP = 0.6                          # seconds between colour swaps: Zigbee needs the breathing room
 # what to send back for each colour mode (attribute in the state -> same name in light.turn_on)
 RESTORE_ATTR = {"hs": "hs_color", "xy": "xy_color", "rgb": "rgb_color", "rgbw": "rgbw_color",
                 "rgbww": "rgbww_color", "color_temp": "color_temp_kelvin"}
@@ -224,40 +223,67 @@ class HomeAssistant(SceneDriver):
             self.team(self.home)
 
     # ---- effects ----
-    def effect(self, eff, palette, home):
-        if not self.ok:
+    def effect(self, eff, palette, home, show=None, length=None):
+        """Play a celebration (shows.py) in `palette`, then blend back to `home`.
+        Team lights follow the show's team lane; flash lights that are on (and switches) its flash lane."""
+        if not self.ok or show is None:
             return
-        if eff.room and self.flash_ids and not self.flashing:
-            threading.Thread(target=self._flash, args=(eff.room, palette), daemon=True).start()
-        if not self.active or not self.team_ids:
-            return
+        plan = shows.compile(show, palette, shows.play_length(show, eff.length) if length is None else length)
+        if plan["flash"] and self.flash_ids and not self.flashing:
+            threading.Thread(target=self._flash, args=(plan,), daemon=True).start()
         self.home = home
         self.gen += 1
-        threading.Thread(target=self._effect, args=(eff, palette, self.gen), daemon=True).start()
+        if self.active and self.team_ids and plan["team"]:
+            threading.Thread(target=self._effect, args=(plan, self.gen), daemon=True).start()
 
-    def _effect(self, eff, palette, gen):
-        b, a = palette["hue"]
-        live = lambda: gen == self.gen
-        end = time.time() + eff.length
-        if eff.pixels == "fade":   # loss: dim slowly
-            self.on(self.team_ids, b, bri=40, transition=min(eff.length, 10))
+    def _wait(self, until, gen=None):
+        """Sleep until `until`; False if a newer effect (or an interrupt) took over meanwhile."""
+        while True:
+            if gen is not None and gen != self.gen:
+                return False
+            left = until - time.time()
+            if left <= 0:
+                return True
+            time.sleep(min(left, 0.1))
+
+    def _send(self, ids, c, kinds=None):
+        """One show command to some lights. kinds: entity -> kind(), for the flash lane's mix of lights."""
+        if not ids:
             return
-        for k in range(max(2, eff.hue // 2)):   # alternate accent / base (fewer swaps than LAN lights)
-            if not live():
+        if kinds is None:   # team lights: all colour
+            groups = {"color": ids}
+        else:
+            groups = {}
+            for i in ids:
+                groups.setdefault(kinds.get(i, "onoff"), []).append(i)
+        for k, g in groups.items():
+            if k in ("onoff", "switch"):
+                if c["sw"] is not None:
+                    for i in g:
+                        self._call("turn_on" if c["sw"] else "turn_off", {"entity_id": i}, domain=i.split(".", 1)[0])
+                continue
+            if c["rgb"] is None or c["bri"] <= 0.004:
+                self._call("turn_off", {"entity_id": g, "transition": c["tr"]})
+                continue
+            body = {"entity_id": g, "brightness": max(1, min(255, round(c["bri"] * 255))), "transition": c["tr"]}
+            if k == "color":
+                body["rgb_color"] = list(c["rgb"])
+            self._call("turn_on", body)
+
+    def _effect(self, plan, gen):
+        t0 = time.time()
+        for c in plan["team"]:
+            if not self._wait(t0 + c["t"], gen):
                 return
-            self.on(self.team_ids, a if k % 2 == 0 else b)
-            time.sleep(STEP)
-        if eff.sparkle:   # then a slow pulse in the team colours for the rest of it
-            k = 0
-            while time.time() < end and live():
-                self.on(self.team_ids, a, bri=255 if k % 2 else 110, transition=0.8, split=b)
-                k += 1
-                time.sleep(1.2)
-        if live() and self.home:
+            self._send(self.team_ids if c["part"] is None else self.team_ids[c["part"]::2], c)
+        if not self._wait(t0 + plan["team_end"], gen):
+            return
+        if plan["end"] == "team" and self.home:
             self.team(self.home, transition=1.5)   # blend back, don't jump
 
-    def _flash(self, times, palette):
-        """'Flash on scores': a quick flash (see the module notes for each kind of light), then straight back."""
+    def _flash(self, plan):
+        """The flash lane, on flash lights that are on right now (and switches, on or not), then each one
+        goes back to exactly how it was."""
         self.flashing = True
         try:
             now = self.api.switchables()
@@ -265,24 +291,18 @@ class HomeAssistant(SceneDriver):
                       if i in now and (now[i]["state"] == "on" or i.startswith("switch."))}
             if not before:
                 return
-            b, a = palette["hue"]
-            by = lambda k: [i for i in before if self.kinds.get(i) == k]
-            colour, white, plain = by("color"), by("white"), by("onoff")
-            for k in range(max(2, times // 2)):
-                if colour:
-                    self.on(colour, a if k % 2 == 0 else b)
-                if white:
-                    self._call("turn_on", {"entity_id": white, "brightness": 255 if k % 2 == 0 else 50, "transition": 0})
-                for i in plain:   # opposite of how it was, then back, and so on
-                    on = (not before[i]["on"]) if k % 2 == 0 else before[i]["on"]
-                    self._call("turn_on" if on else "turn_off", {"entity_id": i}, domain=i.split(".", 1)[0])
-                time.sleep(STEP)
+            ids = list(before)
+            t0 = time.time()
+            for c in plan["flash"]:
+                self._wait(t0 + c["t"])
+                self._send(ids if c["part"] is None else ids[c["part"]::2], c, self.kinds)
+            self._wait(t0 + plan["flash_end"])
             for i, s in before.items():
-                if i.startswith("switch."):
-                    self._call("turn_on" if s["on"] else "turn_off", {"entity_id": i}, domain="switch")
+                if i.startswith("switch.") or self.kinds.get(i) == "onoff":
+                    self._call("turn_on" if s["on"] else "turn_off", {"entity_id": i}, domain=i.split(".", 1)[0])
                     continue
                 for service, body in restore_calls(i, s):
-                    self.api.call(service, dict(body, transition=0.5))
+                    self._call(service, body)
         except Exception as e:
             log("home assistant flash error:", e)
         finally:

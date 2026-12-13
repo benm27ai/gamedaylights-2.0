@@ -176,23 +176,52 @@ colours that don't (blue and red would make pink) they fade gently through dark 
 **Team colours** come from ESPN, brightened for LEDs: dark navy looks like nothing on an LED. A few
 teams have hand-tuned colours in `colors.py`. Pull requests that tune more teams are welcome.
 
-| Event | Pixel effect | Length (theirs) | Team-colour lights | "Flash on scores" lights |
-|---|---|---|---|---|
-| Touchdown | Fill from the bottom, strobe with a white wave, settle | 15 s (12 s) | 10 flashes + sparkle | 4 flashes |
-| Field goal | 3 pulses shooting up like a kick | 6 s (5 s) | 4 flashes | 2 flashes |
-| Extra point | Gentle pulse | 2.5 s (2 s) | 2 flashes | – |
-| Two-point / safety | Pulse | 4 s (3 s) | 3 flashes | 2 flashes |
-| Kickoff / puck drop / tip-off / first pitch | Ball climbs the tree, burst, spinning stripes | 10 s | 7 flashes | – |
-| Hockey goal | Red goal lamp spins round, then a team-colour strobe | 15 s (10 s) | 10 flashes + sparkle | 4 flashes |
-| Soccer goal | Touchdown burst | 15 s (10 s) | 10 flashes + sparkle | 4 flashes |
-| Basketball: lead change | Field-goal pulses | 6 s (5 s) | 4 flashes | 2 flashes |
-| Basketball: run | Touchdown burst | 12 s (10 s) | 8 flashes + sparkle | 4 flashes |
-| Basketball: buzzer-beater | Touchdown burst | 15 s (12 s) | 10 flashes + sparkle | 4 flashes |
-| Baseball: run | Field-goal pulses | 6 s (5 s) | 4 flashes | 2 flashes |
-| Baseball: home run | Ball climbs the tree, then a burst | 10 s (8 s) | 10 flashes + sparkle | 4 flashes |
-| Baseball: grand slam | Touchdown burst | 15 s (12 s) | 12 flashes + sparkle | 4 flashes |
-| Win | Victory spiral with sparkles | 2 min | 12 flashes + sparkle | – |
-| Loss | Fade out | 8 s | Dim slowly | – |
+| Event | Pixel effect (Twinkly, preview) | Length (theirs) | Home Assistant lights (default celebration) |
+|---|---|---|---|
+| Touchdown | Fill from the bottom, strobe with a white wave, settle | 15 s (12 s) | Swell |
+| Field goal | 3 pulses shooting up like a kick | 6 s (5 s) | Glow |
+| Extra point | Gentle pulse | 2.5 s (2 s) | Nod |
+| Two-point / safety | Pulse | 4 s (3 s) | Glow |
+| Kickoff / puck drop / tip-off / first pitch | Ball climbs the tree, burst, spinning stripes | 10 s | Sunrise |
+| Penalty / challenge flag | The flag drops and waves | 5 s / 7 s | Flag wave |
+| Hockey goal | Red goal lamp spins round, then a team-colour strobe | 15 s (10 s) | Swell |
+| Soccer goal | Touchdown burst | 15 s (10 s) | Swell |
+| Basketball: lead change | Field-goal pulses | 6 s (5 s) | Glow |
+| Basketball: run | Touchdown burst | 12 s (10 s) | Swell |
+| Basketball: buzzer-beater | Touchdown burst | 15 s (12 s) | Swell |
+| Baseball: run | Field-goal pulses | 6 s (5 s) | Glow |
+| Baseball: home run | Ball climbs the tree, then a burst | 10 s (8 s) | Swell |
+| Baseball: grand slam | Touchdown burst | 15 s (12 s) | Swell |
+| Their score (if on) | The same as ours, in their colours | as above | Glow |
+| Win | Victory spiral with sparkles | 2 min (10 s if short) | Victory, repeated |
+| Loss | Fade out | 8 s | Fade out |
+
+### Celebrations on Home Assistant lights
+
+Zigbee, Z-Wave and Wi-Fi bulbs behind Home Assistant can't take 20 frames a second, and hard colour
+cuts on them look harsh. So on those lights each moment plays a **celebration**: a short timeline with a
+lane for each light role (team lights, flash lights) and blocks on each lane. Every block is a few
+commands that use the bulb's own `transition`, so the bulb fades smoothly by itself:
+
+| Block | What the lights do |
+|---|---|
+| Glow | Fade into a colour and hold it |
+| Breathe | Swell between two brightnesses or colours, one breath every 1.6 s or slower |
+| Dance | Neighbouring lights trade two colours, crossfading, every 0.8 s or slower |
+| Fade | Start in one colour and drift to another across the block |
+| Flash | On and off, never faster than once every 0.8 s |
+| Dark | Fade off |
+
+Commands to the same lights are always at least 0.3 s apart. Colours are the team's primary and
+secondary (the flag's colour for flags), white, or any colour you pick. After a celebration the team
+lights blend back into team colours over 1.5 s (or stay as they ended, for the loss), and flash lights
+that were on go back exactly as they were.
+
+**Celebrations** in the sidebar picks one for each moment and opens any of them in the timeline editor:
+drag blocks to move them, drag their edges to resize, double-click a lane to add one, preview it on
+your own lights in the page, and **Play on my lights** to try it for real. Built-in ones are saved as
+your own copy. The logic is `gamedaylights/shows.py`, with a copy in `web/app/shows.js` for the
+preview; a test checks the two agree.
 
 ### Between games
 
@@ -223,11 +252,11 @@ properly.
 | Device | How it's driven | What's saved and restored |
 |---|---|---|
 | **Twinkly** | Logs in to the local API, switches to realtime mode, streams frames over UDP port 7777 (protocol v1, v2 or v3 depending on firmware; RGB or RGBW) | The mode it was in (movie, playlist, effect, off ...) |
-| **Home Assistant** (any light it controls: Hue, Zigbee, Z-Wave, Matter, Govee, WLED ...) | REST API: `light.turn_on` / `turn_off` (and `switch.*` for switches). In the add-on it uses the Supervisor's token; elsewhere a long-lived access token. Each picked light has a role: **team colours** (colour lights: team colours all game, colour swaps and a slow pulse on scores) or **flash on scores** (left alone except a quick flash if it's on: team colours on colour lights, a brightness pulse on white lights, a blink on on/off lights and switches) | On/off, brightness and colour in the light's own colour mode (hs, xy, rgb/rgbw/rgbww or colour temperature) |
+| **Home Assistant** (any light it controls: Hue, Zigbee, Z-Wave, Matter, Govee, WLED ...) | REST API: `light.turn_on` / `turn_off` (and `switch.*` for switches). In the add-on it uses the Supervisor's token; elsewhere a long-lived access token. Each picked light has a role: **team colours** (colour lights: team colours all game, and the celebration's team lane) or **flash on scores** (left alone except for the celebration's flash lane, and only if it's on: colours on colour lights, brightness on white lights, on/off on plain lights and switches) | On/off, brightness and colour in the light's own colour mode (hs, xy, rgb/rgbw/rgbww or colour temperature) |
 | **Preview** | Drawn in the web page | Nothing to restore |
 
-Twinkly lights get frames at 20 per second. Home Assistant lights get a handful of commands per effect,
-because they go through radios and hubs that are rate-limited.
+Twinkly lights get frames at 20 per second. Home Assistant lights get a few commands a second at most,
+each with a fade, because they go through radios and hubs that are rate-limited.
 
 Version 2.0 dropped the direct drivers for Hue, Govee, Nanoleaf, WLED and the Hue Sync Box: those lights
 work through their Home Assistant integrations instead.

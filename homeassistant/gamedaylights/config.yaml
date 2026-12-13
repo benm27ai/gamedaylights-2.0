@@ -1,5 +1,5 @@
 name: GamedayLights
-version: "2.0.0-dev"   # must match gamedaylights.__version__ (the image tag pulled from GHCR)
+version: "2.0.0-dev.2"   # must match gamedaylights.__version__ (the image tag pulled from GHCR)
 slug: gamedaylights
 description: Your Home Assistant lights celebrate when your team scores, timed to your TV (plus Twinkly pixel effects)
 url: https://github.com/benm27ai/gamedaylights-2.0

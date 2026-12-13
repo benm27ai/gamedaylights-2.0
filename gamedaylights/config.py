@@ -40,6 +40,8 @@ DEFAULT_CONFIG = {
     "delay_preset": None,
     "delay": {"default": 40.0},   # per team ("nfl:CIN": 8.0) or league ("nhl": 41.0) once set, else default
     "team_settings": {},    # team key -> overrides of TEAM_DEFAULTS
+    "celebrations": {},     # moment ("football:td", "opp", "win" ...) -> show id; missing = shows.default_for
+    "shows": [],            # celebrations you made in the timeline editor (see shows.py)
     "theme": None,          # None | "shuffle" | a theme id
     "shuffle_minutes": 5,
 }

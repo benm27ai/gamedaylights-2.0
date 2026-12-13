@@ -7,6 +7,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from gamedaylights import shows
 from gamedaylights.config import State
 from gamedaylights.drivers import homeassistant as ha
 from gamedaylights.effects import COMMON, Effect
@@ -145,20 +146,43 @@ class TestHomeAssistant(unittest.TestCase):
         self.assertEqual(L["light.strip"]["state"], "off")
         self.assertIsNone(self.state["saved"].get("h"))
 
-    def test_effect_and_flash(self):
+    def test_celebration_fades_then_blends_back(self):
         d = self.driver({"light.lamp": "team", "light.bulb": "flash"})
         d.take_over()
         pal = {"hue": [(0, 34, 68), (105, 190, 40)]}
         d.team(pal)
         n = len(self.fake.calls)
-        d.effect(Effect("touchdown", 3, hue=4, sparkle=True, room=4, label="TD"), pal, pal)
-        time.sleep(5)
-        self.assertGreater(len(self.fake.calls), n + 3)
+        show = {"length": 2.2, "lanes": {
+            "team": [{"start": 0, "dur": 0.6, "fx": "glow", "c1": "secondary", "b1": 1, "ease": 0.5},
+                     {"start": 0.6, "dur": 1.6, "fx": "dance", "c1": "secondary", "c2": "primary", "rate": 0.8}],
+            "flash": [{"start": 0, "dur": 1.6, "fx": "breathe", "c1": "secondary", "c2": "secondary", "b2": 0.4, "rate": 1.6}]}}
+        d.effect(Effect("touchdown", 15, room=4, label="TD"), pal, pal, show=show)
+        time.sleep(3.6)
+        team = [b for s, b in self.fake.calls[n:] if s == "turn_on" and b.get("entity_id") == ["light.lamp"]]
+        self.assertGreaterEqual(len(team), 4)   # glow, two dance steps, then back to team colours
+        self.assertTrue(all(b["transition"] > 0 for b in team))   # every change fades, none jumps
+        self.assertEqual(team[0]["rgb_color"], [105, 190, 40])
+        self.assertEqual(team[-1]["rgb_color"], [0, 34, 68])
         bulb = self.fake.lights["light.bulb"]["attributes"]
-        self.assertEqual((bulb["hs_color"], bulb["brightness"]), ([30, 80], 120))   # flashed, then put back
-        d.effect(COMMON["loss"], pal, pal)
+        self.assertEqual((bulb["hs_color"], bulb["brightness"]), ([30, 80], 120))   # joined in, then put back
+        n = len(self.fake.calls)
+        d.effect(COMMON["loss"], pal, pal, show=shows.find({}, "fadeout"), length=0.8)
+        time.sleep(1.2)
+        loss = [b for s, b in self.fake.calls[n:] if s == "turn_on"]
+        self.assertEqual([round(b["brightness"] / 255, 1) for b in loss], [0.8, 0.1])   # sinks and stays low
         d.release()
 
+    def test_interrupt_stops_a_celebration(self):
+        d = self.driver({"light.lamp": "team"})
+        d.take_over()
+        pal = {"hue": [(0, 34, 68), (105, 190, 40)]}
+        d.effect(Effect("touchdown", 15), pal, pal, show=shows.find({}, "swell"))
+        time.sleep(0.3)
+        d.interrupt()
+        n = len(self.fake.calls)
+        time.sleep(1.5)
+        self.assertEqual(len(self.fake.calls), n)
+        d.release()
 
 
 class TestHomeAssistantSpeakers(unittest.TestCase):
@@ -249,13 +273,15 @@ class TestLightPicker(unittest.TestCase):
         d.start()
         self.assertEqual(d.team_ids, [])   # a white light can't show team colours
         self.assertEqual(d.kinds, {"light.dimmer": "white", "light.plug": "onoff", "switch.goal_lamp": "onoff"})
-        d._flash(4, {"hue": [(0, 34, 68), (105, 190, 40)]})
+        show = {"length": 2, "lanes": {"flash": [{"start": 0, "dur": 1.6, "fx": "flash", "c1": "secondary", "b1": 1,
+                                                  "c2": "secondary", "b2": 0.2, "rate": 0.8}]}}
+        d._flash(shows.compile(show, {"hue": [(0, 34, 68), (105, 190, 40)]}))
         calls = self.fake.calls
         self.assertIn(("turn_on", {"entity_id": "switch.goal_lamp"}), calls)   # off switch blinks on...
         self.assertEqual(self.fake.lights["switch.goal_lamp"]["state"], "off")   # ...and ends as it was
         self.assertIn(("turn_off", {"entity_id": "light.plug"}), calls)
         self.assertEqual(self.fake.lights["light.plug"]["state"], "on")
-        self.assertIn(50, [b.get("brightness") for _, b in calls if b.get("entity_id") == ["light.dimmer"]])
+        self.assertIn(51, [b.get("brightness") for _, b in calls if b.get("entity_id") == ["light.dimmer"]])
         self.assertEqual(self.fake.lights["light.dimmer"]["attributes"]["brightness"], 128)
 
     def test_identify_a_switch(self):

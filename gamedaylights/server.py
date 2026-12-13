@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, colors, discovery, sounds
+from . import __version__, colors, discovery, shows, sounds
 from .config import DELAY_PRESETS
 from .drivers import TYPES
 from .drivers import homeassistant as ha_drv
@@ -21,7 +21,8 @@ PAGES = {"/", "/setup", "/index.html"}   # the app is one page; /setup is the ol
 SOUND_TYPES = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac",
                ".ogg": "audio/ogg", ".flac": "audio/flac"}
 CTYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-          ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json"}
+          ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json",
+          ".json": "application/json"}
 
 
 def static_file(path):
@@ -165,6 +166,25 @@ class App:
                 "picked": len(roles), "team": sum(r == "team" for r in roles.values()),
                 "flash": sum(r == "flash" for r in roles.values())}
 
+    def celebrations(self):
+        """For the Celebrations page: moments, shows, your teams' colours (to preview in) and your lights."""
+        cfg, pals = self.cfg, []
+        names = {}
+        for lid in dict.fromkeys(k.split(":", 1)[0] for k in cfg["teams"]):
+            try:
+                names.update({t["key"]: t["name"] for t in LEAGUES[lid].teams()})   # (also learns their colours)
+            except Exception:
+                pass
+        for key in cfg["teams"]:
+            base, accent = colors.palette(key)["hue"]
+            pals.append({"key": key, "name": names.get(key, key.split(":", 1)[-1]),
+                         "primary": "#%02x%02x%02x" % tuple(base), "secondary": "#%02x%02x%02x" % tuple(accent)})
+        d = self.ha_device() or {}
+        roles = d.get("lights") or {}
+        return {"moments": shows.moments(cfg), "shows": shows.all_shows(cfg), "palettes": pals,
+                "lights": {lane: [i for i, r in roles.items() if r == lane] for lane in shows.LANES},
+                "fx": list(shows.FX), "min_rate": shows.MIN_RATE, "max_length": shows.MAX_LENGTH}
+
     def teams(self, league):
         lg = LEAGUES[league]
         mine = self.cfg["teams"]
@@ -226,6 +246,8 @@ def make_handler(app):
                                            leagues=[{"id": l.id, "name": l.name, "sport": l.sport} for l in LEAGUES.values()]))
                 if p == "/api/teams":
                     return self.reply({"teams": app.teams(q.get("league", "nfl"))})
+                if p == "/api/celebrations":
+                    return self.reply(app.celebrations())
                 if p == "/api/preview":
                     return self.reply({"devices": [{"id": d.id, "name": d.name, "colors": d.last,
                                                     "y": [round(v, 3) for v in d.y], "a": [round(v, 3) for v in d.a]}
@@ -346,6 +368,18 @@ def make_handler(app):
                     raise ValueError("not one of your teams")
                 fields = {k: b[k] for k in ("mode", "devices", "watch", "win") if k in b}
                 return {"team": cfg.set_team(key, **fields)}
+            elif p == "/api/celebrations":   # {"moment": "football:td", "show": "swell" | null}
+                shows.choose(cfg, str(b.get("moment") or ""), b.get("show"))
+            elif p == "/api/shows/save":
+                s = shows.save(cfg, b.get("show"))
+                return {"show": dict(s, builtin=False), "msg": f"Saved \u201c{s['name']}\u201d."}
+            elif p == "/api/shows/delete":
+                shows.delete(cfg, str(b.get("id") or ""))
+            elif p == "/api/shows/try":   # play a show (saved or not) on the lights right now
+                if not any(d.ok for d in e.scenes):
+                    raise ValueError("Home Assistant isn't connected, so there are no lights to play it on.")
+                key = b.get("team") if b.get("team") in cfg["teams"] else (cfg["teams"][0] if cfg["teams"] else None)
+                e.request(("show", b.get("show") or {}, key))
             elif p == "/api/tap":
                 return {"msg": e.tap()}
             elif p == "/api/saw":

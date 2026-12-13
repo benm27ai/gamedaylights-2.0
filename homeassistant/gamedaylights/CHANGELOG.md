@@ -20,8 +20,17 @@ Versions before 2.0 are the original project's.
   - Groups are hidden by default, so no bulb is driven twice; a toggle shows them.
   - Switches are optional: a plug with a goal lamp on it can flash on scores.
   - Picks save as you go.
-- **Flash on scores works on any light:** white-only lights pulse their brightness, and on/off lights and
-  switches blink.
+- **Smooth celebrations on Home Assistant lights** (2.0.0-dev.2): the hard colour cuts every 0.6 s are
+  gone. Each moment plays a celebration made of blocks that fade on the bulb itself (glow, breathe,
+  dance, fade, flash, dark), with commands at least 0.3 s apart and flashes capped at about one a second.
+  New defaults: Swell for big scores, Glow for smaller ones, Nod for extra points, Sunrise for kickoff,
+  Flag wave, Victory (repeats through the win) and Fade out. Classic keeps the old style, slowed down.
+- **Celebrations page and timeline editor** (2.0.0-dev.2): choose the celebration for each moment, try it
+  on your lights, or make your own on a Limelight-style timeline: a lane per light role, blocks you drag
+  and stretch, colours from the team (or any colour), a live preview of your lights, undo, and
+  **Play on my lights**.
+- **Flash on scores works on any light:** colour lights follow the celebration's flash lane, white-only
+  lights follow its brightness, and on/off lights and switches switch with it.
 - **Teams page:**
   - Reorder your teams, and change each team's settings in place.
   - A logo grid for each league, with search.
