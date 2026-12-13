@@ -3,11 +3,13 @@
 // your lights, and "Play on my lights". The look and feel follow Limelight's timeline, in seconds instead
 // of song beats. The show logic is app/shows.js (a copy of gamedaylights/shows.py).
 
-import {h, icon, mount, plural} from '../dom.js';
+import {h, icon, mount, plural, debounce} from '../dom.js';
 import {api, act, toast} from '../api.js';
-import {seg, toggle, empty} from '../components.js';
+import {seg, toggle, empty, check, swatch, sheet} from '../components.js';
 import {rgbToHex} from '../color.js';
 import * as S from '../shows.js';
+import {createPlan, rank} from '../floorplan.js';
+import {planData, floorsOf, painter, liveState} from './lightmap.js';
 
 const SAMPLE = {key: '', name: 'Sample colours', primary: '#2f6bff', secondary: '#f2b33d'};
 const SNAP = 0.1;
@@ -34,6 +36,7 @@ const FIELDS = {
 
 export function render(root, {params, go}) {
   let data = null;               // /api/celebrations
+  let cat = null;                // the light picker's catalog (names, rooms, floors), when Home Assistant answers
   let palKey = null;             // whose colours to preview in
   let ed = null;                 // the editor, when one is open
   let route = params || [];
@@ -45,11 +48,27 @@ export function render(root, {params, go}) {
 
   async function load() {
     try {
-      data = await api('celebrations');
+      [data, cat] = await Promise.all([api('celebrations'), api('ha/catalog').catch(() => null)]);
       data.shows = data.shows.map((s) => ({...S.clean(s), builtin: !!s.builtin}));
     } catch (e) {
       data = {moments: [], shows: [], palettes: [], lights: {team: [], flash: []}, error: e.message};
     }
+    data.pixels ||= [];
+    data.map ||= {rooms: {}, pins: {}};
+  }
+
+  // ---------------------------------------------------------------- your lights
+  const entity = (id) => cat?.entities.find((e) => e.id === id) || null;
+  const haLights = () => [...data.lights.team, ...data.lights.flash];
+  const allLights = () => [...haLights(), ...data.pixels.map((x) => x.id)];
+  const nameOf = (id) => entity(id)?.name || data.pixels.find((x) => x.id === id)?.name || pretty(id);
+  /** The map, when your lights are on it: {rooms, lights, floors} for createPlan, else null. */
+  function mapData() {
+    if (!cat) return null;
+    const d = planData(cat);
+    const lights = d.lights.filter((l) => data.map.pins[l.id]);
+    if (!lights.length) return null;
+    return {...d, lights, floors: floorsOf(cat, data.map, d)};
   }
 
   function draw() {
@@ -153,6 +172,7 @@ export function render(root, {params, go}) {
                 h('div', {class: 'cb-m-text'}, h('b', null, m.label),
                   s ? h('div', {class: 'cb-m-strip'}, s.lanes.team.map((c) => clipFill(c, p, s.length))) : null),
                 momentSelect(m),
+                lightsChip(m),
                 h('button', {class: 'btn btn-ghost btn-icon btn-sm', title: `Try it: plays the ${m.label.toLowerCase()} on your lights`,
                   'aria-label': `Try ${m.label}`, onClick: () => act('play', m.try)}, icon('play', 15)));
             }))))),
@@ -160,6 +180,129 @@ export function render(root, {params, go}) {
           h('div', {class: 'cb-lib-head'}, h('div', {class: 'h2'}, 'Celebrations'),
             h('span', {class: 'hint'}, 'Open one to see it on the timeline. Built-in ones are saved as your own copy.')),
           h('div', {class: 'cb-cards'}, data.shows.filter((s) => s.id !== 'none').map(card))))));
+  }
+
+  // ---------------------------------------------------------------- which lights join in, per moment
+  function lightsChip(m) {
+    const all = allLights();
+    if (!all.length) return h('span');
+    const out = (m.left_out || []).filter((i) => all.includes(i));
+    const n = all.length - out.length;
+    return h('button', {class: ['btn', 'btn-ghost', 'btn-sm', 'cb-lights', out.length && 'some'],
+      title: out.length ? `${n} of ${all.length} lights join in. Change which.` : 'Every light joins in. Change which.',
+      'aria-label': `Lights for ${m.label}: ${out.length ? `${n} of ${all.length}` : 'all'}`, onClick: () => openLights(m)},
+    icon('bulb', 15), h('span', {class: 'num'}, out.length ? `${n}/${all.length}` : 'All'));
+  }
+
+  function openLights(m) {
+    const out = new Set((m.left_out || []).filter((i) => allLights().includes(i)));
+    const md = mapData();
+    let floor = md?.floors[0]?.id ?? '';
+    let plan = null, preview = null;
+    const p = S.palFrom(pal());
+    const save = debounce(() => {
+      m.left_out = [...out];
+      api('celebrations', {moment: m.key, left_out: m.left_out}).catch((e) => toast(`Couldn’t save: ${e.message}`, 'bad'));
+      drawList();
+    }, 350);
+    const toggleIds = (ids, on) => { for (const i of ids) on ? out.delete(i) : out.add(i); save(); paint(); };
+    const show = () => showById(m.show) || showById(m.default);
+    const pt = () => painter({show: show(), pal: p, map: data.map, team: data.lights.team, flash: data.lights.flash, out, entity});
+
+    const summary = h('div', {class: 'cb-lo-summary'});
+    const mapBox = h('div', {class: 'cb-lo-map'});
+    const list = h('div', {class: 'cb-lo-list'});
+    const previewBtn = h('button', {class: 'btn btn-sm', onClick: () => (preview ? stopPreview() : startPreview())});
+
+    function paint() {
+      const all = allLights(), n = all.filter((i) => !out.has(i)).length;
+      mount(summary,
+        h('div', null, h('b', {class: 'num'}, n === all.length ? 'Every light' : `${n} of ${all.length} lights`),
+          h('span', {class: 'hint'}, n === all.length ? ' joins in.' : ' join in. The rest stay as they are.')),
+        h('span', {class: 'spacer'}),
+        h('button', {class: 'btn btn-ghost btn-sm', disabled: n === all.length, onClick: () => toggleIds(all, true)}, 'All'),
+        h('button', {class: 'btn btn-ghost btn-sm', disabled: n === 0, onClick: () => toggleIds(all, false)}, 'None'));
+      if (plan) { plan.set({}); if (!preview) plan.paint((id) => (out.has(id) ? null : pt().rest(id))); }
+      drawRows();
+    }
+    function drawMap() {
+      plan?.destroy(); plan = null;
+      if (!md) return mount(mapBox, h('p', {class: 'hint cb-lo-nomap'}, icon('map', 15), ' Put your lights on the ', h('a', {href: '#/lights/map'}, 'light map'), ' to pick them on a floor plan.'));
+      plan = createPlan({map: data.map, floor, rooms: md.rooms, lights: md.lights, labels: false,
+        pinClass: (id) => (out.has(id) ? 'out' : ''), pinTitle: (id) => `${nameOf(id)}: ${out.has(id) ? 'sits this one out' : 'joins in'}. Tap to change.`,
+        onPinClick: (id) => toggleIds([id], out.has(id))});
+      mount(mapBox,
+        md.floors.length > 1 ? seg(md.floors.map((f) => [f.id, f.name]), floor, (v) => { floor = v; stopPreview(); drawMap(); }, 'seg-sm') : null,
+        plan.el,
+        h('div', {class: 'cb-lo-mapfoot'}, h('span', {class: 'hint'}, 'Tap a light to leave it out, or bring it back.'), h('span', {class: 'spacer'}), previewBtn));
+      paintPreviewBtn();
+      paint();
+    }
+    function startPreview() {
+      if (!plan || !show()) return;
+      const x = pt();
+      preview = {t0: performance.now(), raf: 0};
+      const tick = () => {
+        const t = (performance.now() - preview.t0) / 1000;
+        if (t > x.length) return stopPreview();
+        plan.paint(x.at(t));
+        preview.raf = requestAnimationFrame(tick);
+      };
+      preview.raf = requestAnimationFrame(tick);
+      paintPreviewBtn();
+    }
+    function stopPreview() {
+      if (!preview) return;
+      cancelAnimationFrame(preview.raf); preview = null;
+      paintPreviewBtn(); paint();
+    }
+    function paintPreviewBtn() { mount(previewBtn, icon(preview ? 'stop' : 'play', 14), preview ? 'Stop' : 'Preview'); }
+
+    function drawRows() {
+      const r = rank(data.map);
+      const rooms = new Map();
+      for (const id of haLights()) {
+        const area = entity(id)?.area || '';
+        if (!rooms.has(area)) rooms.set(area, []);
+        rooms.get(area).push(id);
+      }
+      const areaName = (a) => cat?.areas.find((x) => x.id === a)?.name || (a ? pretty(a) : cat ? 'No room' : 'Home Assistant lights');
+      // rooms floor by floor (as Home Assistant lists them), then left to right as on the map
+      const floorAt = (a) => { const f = cat?.areas.find((x) => x.id === a)?.floor; const k = cat?.floors.findIndex((x) => x.id === f) ?? -1; return k < 0 ? 1e3 : k; };
+      const first = (a) => Math.min(...rooms.get(a).map((i) => r.get(i) ?? 1e6));
+      const order = [...rooms.keys()].sort((a, b) => floorAt(a) - floorAt(b) || first(a) - first(b) || areaName(a).localeCompare(areaName(b)));
+      const group = (title, ids) => {
+        const n = ids.filter((i) => !out.has(i)).length;
+        const state = n === 0 ? false : n === ids.length ? true : 'mixed';
+        return h('div', {class: 'cb-lo-room'},
+          h('div', {class: 'cb-lo-room-head'}, check(state, () => toggleIds(ids, state !== true), `Every light in ${title}`), h('b', null, title),
+            h('span', {class: 'faint xs'}, `${n}/${ids.length}`)),
+          ids.map((id) => {
+            const e = entity(id), on = !out.has(id);
+            const role = data.lights.team.includes(id) ? 'Team colours' : data.lights.flash.includes(id) ? 'Flash' : 'Twinkly';
+            return h('button', {type: 'button', class: ['cb-lo-row', !on && 'out'], 'aria-pressed': String(on), onClick: () => toggleIds([id], !on)},
+              h('span', {class: 'check', 'aria-hidden': 'true', 'aria-checked': String(on)}, icon('check', 14, 2.6)),
+              e ? swatch(e, 'sm') : h('span', {class: 'swatch sm', style: {'--c': p.primary ? `rgb(${p.primary.join(' ')})` : '#888'}}),
+              h('span', {class: 'ellipsis'}, nameOf(id)), h('span', {class: 'faint xs'}, role));
+          }));
+      };
+      mount(list,
+        order.map((a) => group(areaName(a), rooms.get(a).sort((x, y) => (r.get(x) ?? 1e6) - (r.get(y) ?? 1e6)))),
+        data.pixels.length ? group('Twinkly', data.pixels.map((x) => x.id)) : null);
+    }
+
+    const s = sheet(`Lights for ${m.label.toLowerCase()}`,
+      h('div', {class: 'cb-lo'},
+        h('p', {class: 'hint'}, m.group === 'Every game' ? `Which lights join in for ${m.label.toLowerCase()}.` : `Which lights join in for a ${m.group.toLowerCase()} ${m.label.toLowerCase()}.`,
+          ' A light that sits it out keeps doing what it was doing.'),
+        summary, mapBox, list),
+      [h('button', {class: 'btn', onClick: () => act('play', m.try)}, icon('play', 15), 'Try it on my lights'),
+        h('span', {class: 'spacer'}),
+        h('button', {class: 'btn btn-primary', onClick: () => close()}, 'Done')]);
+    s.el.classList.add('sheet-wide');
+    const close = () => { stopPreview(); plan?.destroy(); s.close(); };
+    s.el.querySelector('.sheet-head button')?.addEventListener('click', () => { stopPreview(); plan?.destroy(); });
+    drawMap();
   }
 
   // ---------------------------------------------------------------- the editor
@@ -191,6 +334,7 @@ export function render(root, {params, go}) {
     const saveBtn = h('button', {class: 'btn btn-primary', onClick: () => save()}, icon('check', 16, 2), h('span', null, 'Save'));
     const clock = h('div', {class: 'cb-clock mono'});
     const stage = h('div', {class: 'cb-stage-lights'});
+    const stageTools = h('div', {class: 'cb-stage-tools'});
     const tl = h('div', {class: 'cb-tl', tabindex: 0, 'aria-label': 'Timeline'});
     const tools = h('div', {class: 'cb-tools'});
     const insp = h('aside', {class: 'panel cb-insp'});
@@ -204,7 +348,7 @@ export function render(root, {params, go}) {
       h('div', {class: 'cb-ed-grid'},
         h('div', {class: 'cb-ed-main'},
           h('section', {class: 'panel cb-stage'},
-            h('div', {class: 'cb-stage-head'}, h('div', {class: 'eyebrow'}, 'Preview'), clock), stage),
+            h('div', {class: 'cb-stage-head'}, h('div', {class: 'eyebrow'}, 'Preview'), stageTools, clock), stage),
           h('section', {class: 'panel cb-tl-panel'}, tools, tl)),
         insp)));
 
@@ -227,10 +371,20 @@ export function render(root, {params, go}) {
     function seek(at) {
       t = clamp(at, 0, Math.max(show.length + 1.6, 0));
       cached = plan();
+      painted = null;
       paintStage();
       paintHead();
     }
+    // the preview: your map (lights where they are), or a row of bulbs per lane
+    const md = mapData();
+    let stageMode = md ? 'map' : 'lanes', stageFloor = md?.floors[0]?.id ?? '', stagePlan = null, painted = null;
     function paintStage() {
+      if (stageMode === 'map' && stagePlan) {
+        painted ||= painter({show, pal: S.palFrom(pal()), map: data.map, team: data.lights.team, flash: data.lights.flash, entity, total: show.length});
+        stagePlan.paint(painted.at(t));
+        clock.textContent = `${tc(Math.min(t, show.length))} / ${tc(show.length)}`;
+        return;
+      }
       const P = S.palFrom(pal());
       const n = {team: Math.min(MAX_BULBS, lightsOf('team').length || 4), flash: Math.min(MAX_BULBS, lightsOf('flash').length || 2)};
       const st = S.simulate(cached || plan(), t, n, P);
@@ -246,6 +400,18 @@ export function render(root, {params, go}) {
       clock.textContent = `${tc(Math.min(t, show.length))} / ${tc(show.length)}`;
     }
     function drawStage() {
+      stagePlan?.destroy(); stagePlan = null; painted = null;
+      const switcher = md ? seg([['map', 'Map', 'map'], ['lanes', 'Lanes', 'list']], stageMode, (v) => { stageMode = v; drawStage(); seek(t); }, 'seg-sm') : null;
+      mount(stageTools, md && stageMode === 'map' && md.floors.length > 1
+        ? seg(md.floors.map((f) => [f.id, f.name]), stageFloor, (v) => { stageFloor = v; drawStage(); seek(t); }, 'seg-sm') : null, switcher);
+      if (stageMode === 'map' && md) {
+        stagePlan = createPlan({map: data.map, floor: stageFloor, rooms: md.rooms, lights: md.lights, labels: false,
+          pinTitle: (id) => `${nameOf(id)} (${data.lights.team.includes(id) ? 'team colours' : 'flash on scores'})`});
+        stage.classList.add('is-map');
+        mount(stage, stagePlan.el);
+        return;
+      }
+      stage.classList.remove('is-map');
       const row = (lane) => {
         const ids = lightsOf(lane.id);
         const count = Math.min(MAX_BULBS, ids.length || (lane.id === 'team' ? 4 : 2));
@@ -263,6 +429,7 @@ export function render(root, {params, go}) {
     function play() {
       if (t >= show.length) t = 0;
       cached = plan();
+      painted = null;
       const t0 = performance.now() - t * 1000;
       const tick = () => {
         t = (performance.now() - t0) / 1000;
@@ -622,7 +789,7 @@ export function render(root, {params, go}) {
 
     return {
       repaint() { drawTimeline(); drawInspector(); seek(t); root.querySelector('.cb-pal .cb-palsw')?.replaceWith(palPicker().querySelector('.cb-palsw')); },
-      destroy() { stop(); ro.disconnect(); document.removeEventListener('keydown', onKey); },
+      destroy() { stop(); ro.disconnect(); stagePlan?.destroy(); document.removeEventListener('keydown', onKey); },
     };
   }
 

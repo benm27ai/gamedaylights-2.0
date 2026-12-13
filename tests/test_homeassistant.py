@@ -172,6 +172,23 @@ class TestHomeAssistant(unittest.TestCase):
         self.assertEqual([round(b["brightness"] / 255, 1) for b in loss], [0.8, 0.1])   # sinks and stays low
         d.release()
 
+    def test_map_order_and_lights_left_out(self):
+        d = self.driver({"light.lamp": "team", "light.strip": "team", "light.bulb": "team"})
+        d.place = lambda: {"light.bulb": 0, "light.lamp": 1, "light.strip": 2}   # left to right on the map
+        d.take_over()
+        pal = {"hue": [(0, 34, 68), (105, 190, 40)]}
+        d.team(pal)
+        self.assertEqual([b["entity_id"] for s, b in self.fake.calls if s == "turn_on"],
+                         [["light.bulb", "light.strip"], ["light.lamp"]])   # neighbours in different colours
+        n = len(self.fake.calls)
+        show = {"length": 1.2, "lanes": {"team": [{"start": 0, "dur": 1.2, "fx": "dance", "c1": "secondary",
+                                                   "c2": "primary", "rate": 0.8}]}}
+        d.effect(Effect("flag", 5), pal, pal, show=show, skip={"light.lamp"})
+        time.sleep(1.0)   # (before it blends back)
+        sent = [b["entity_id"] for s, b in self.fake.calls[n:]]
+        self.assertEqual(sent, [["light.bulb"], ["light.strip"]] * 2)   # the lamp sits this one out
+        d.release()
+
     def test_interrupt_stops_a_celebration(self):
         d = self.driver({"light.lamp": "team"})
         d.take_over()
@@ -275,7 +292,7 @@ class TestLightPicker(unittest.TestCase):
         self.assertEqual(d.kinds, {"light.dimmer": "white", "light.plug": "onoff", "switch.goal_lamp": "onoff"})
         show = {"length": 2, "lanes": {"flash": [{"start": 0, "dur": 1.6, "fx": "flash", "c1": "secondary", "b1": 1,
                                                   "c2": "secondary", "b2": 0.2, "rate": 0.8}]}}
-        d._flash(shows.compile(show, {"hue": [(0, 34, 68), (105, 190, 40)]}))
+        d._flash(shows.compile(show, {"hue": [(0, 34, 68), (105, 190, 40)]}), d.flash_ids)
         calls = self.fake.calls
         self.assertIn(("turn_on", {"entity_id": "switch.goal_lamp"}), calls)   # off switch blinks on...
         self.assertEqual(self.fake.lights["switch.goal_lamp"]["state"], "off")   # ...and ends as it was

@@ -12,7 +12,8 @@ own `transition` so the bulb fades by itself, smoothly, instead of being stepped
   dark     fade off (over `ease` s)
 Colours: "primary" / "secondary" (the team's two), "white", or "#rrggbb".
 Built-in shows live in web/presets.json (the web page reads the same file for its preview); shows you make
-are kept in config.json under "shows", and which show plays for each moment under "celebrations".
+are kept in config.json under "shows", which show plays for each moment under "celebrations", and the
+lights you leave out of a moment (a flag needn't light the whole house) under "left_out".
 The web page has its own copy of compile() (app/shows.js) to preview a show: keep the two in step.
 """
 import json
@@ -258,9 +259,30 @@ def _leagues(cfg):
     return out
 
 
+def left_out(cfg, league, kind):
+    """The lights (Home Assistant entities, Twinkly device ids) that sit this moment out."""
+    return set((cfg.get("left_out") or {}).get(moment_key(league, kind)) or [])
+
+
+def set_left_out(cfg, moment, ids):
+    """Which lights sit a moment out ([] or None: every light joins in)."""
+    if not isinstance(moment, str) or not 0 < len(moment) <= 60:
+        raise ValueError("unknown moment")
+    ids = [i for i in dict.fromkeys(ids or []) if isinstance(i, str) and 0 < len(i) <= 120][:500]
+    with cfg.lock:
+        out = dict(cfg.get("left_out") or {})
+        if ids:
+            out[moment] = ids
+        else:
+            out.pop(moment, None)
+        cfg.data["left_out"] = out
+        cfg.save()
+
+
 def moments(cfg):
-    """Every moment for the sports you follow: [{key, label, group, default, show, try: {league, kind}}]."""
+    """Every moment for the sports you follow: [{key, label, group, default, show, left_out, try: {league, kind}}]."""
     chosen = cfg.get("celebrations") or {}
+    out_of = cfg.get("left_out") or {}
     out, seen = [], set()
     mine = _leagues(cfg)
     for lg in mine:
@@ -271,13 +293,14 @@ def moments(cfg):
         for kind in [lg.start_kind] + [k for k in lg.events if k != lg.start_kind]:
             key = moment_key(lg, kind)
             out.append({"key": key, "label": lg.events[kind].label, "group": FAMILY_NAMES.get(fam, fam.title()),
-                        "default": default_for(lg, kind), "show": chosen.get(key), "try": {"league": lg.id, "kind": kind}})
+                        "default": default_for(lg, kind), "show": chosen.get(key), "left_out": out_of.get(key, []),
+                        "try": {"league": lg.id, "kind": kind}})
     first = mine[0]
     big = next((k for k, e in first.events.items() if e.room >= 4), next(iter(first.events)))
     kinds = {"opp": "opp_" + big, "win": "win_short", "loss": "loss"}
     for key, label, d in COMMON_MOMENTS:
         out.append({"key": key, "label": label, "group": "Every game", "default": d, "show": chosen.get(key),
-                    "try": {"league": first.id, "kind": kinds[key]}})
+                    "left_out": out_of.get(key, []), "try": {"league": first.id, "kind": kinds[key]}})
     return out
 
 

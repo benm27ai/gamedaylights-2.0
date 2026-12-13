@@ -42,6 +42,8 @@ DEFAULT_CONFIG = {
     "team_settings": {},    # team key -> overrides of TEAM_DEFAULTS
     "celebrations": {},     # moment ("football:td", "opp", "win" ...) -> show id; missing = shows.default_for
     "shows": [],            # celebrations you made in the timeline editor (see shows.py)
+    "left_out": {},         # moment -> lights (entity / device ids) that sit it out; missing = every light joins in
+    "map": {"rooms": {}, "pins": {}},   # the light map: rooms and lights on a floor plan (see lightmap.py)
     "theme": None,          # None | "shuffle" | a theme id
     "shuffle_minutes": 5,
 }

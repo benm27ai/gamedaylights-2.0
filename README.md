@@ -25,6 +25,11 @@ stay in team colours. Between games, pick an ambient theme, or let the lights da
   on it flashes on scores.
 - **Two roles for a light:** **team colours** (the whole game, and the full celebration on every score)
   or **flash on scores** (left as it is, and joins in when your team scores if it's on).
+- **A map of your house:** rooms from Home Assistant, each light where it really is. It shows what your
+  lights are doing now, plays celebrations so you can watch them without the real lights, and sets the
+  order lights play in: a dance moves from one light to its neighbour.
+- **The right lights for each moment:** a penalty flag can light just the basement while a touchdown
+  lights the whole house. Lights that sit a moment out keep doing what they were doing.
 - **Smooth celebrations, and a timeline to make your own:** every change fades on the bulb itself and
   nothing flashes faster than about once a second. Pick a celebration for each moment (touchdown, goal,
   kickoff, win ...), or open one in the timeline editor: drag blocks (glow, breathe, dance, fade, flash,
@@ -115,12 +120,14 @@ celebrations timeline follows Limelight's.
   worked out in OKLCH so it stays readable on dark backgrounds.
 - `app/views/`: one file per page (Game, Lights, Celebrations, Teams, Settings, Setup).
 - `app/shows.js`: the browser's copy of `gamedaylights/shows.py`, for the timeline's preview.
+- `app/floorplan.js`: the light map, used to arrange it, to pick a moment's lights and as the preview.
+  Its glow comes from Limelight's room preview.
 - `app/mock.js`: the made-up house and game behind `?demo`.
 
 ## What's next
 
-From [SPEC.md](SPEC.md), in order: a light map (with a lane per role on the timeline), house rules, sounds
-on the timeline, and a kitchen-tablet card for Home Assistant.
+From [SPEC.md](SPEC.md), in order: house rules (quiet rooms, bedtime, vacation), your own light roles with a
+lane each on the timeline, sounds on the timeline, and a kitchen-tablet card for Home Assistant.
 
 ## Disclaimer
 

@@ -2,6 +2,7 @@
 // to compare with the Python copy. Run: node tests/shows_parity.mjs
 import {readFileSync} from 'node:fs';
 import {compile} from '../gamedaylights/web/app/shows.js';
+import {rank} from '../gamedaylights/web/app/floorplan.js';
 
 const pal = {primary: [0, 34, 68], secondary: [105, 190, 40]};
 const shows = JSON.parse(readFileSync(new URL('../gamedaylights/web/presets.json', import.meta.url))).shows;
@@ -13,4 +14,7 @@ for (const s of shows) {
   const p = compile(s, pal, s.loop ? 40 : undefined);
   out[s.id] = {team: p.team, flash: p.flash, length: p.length, team_end: p.teamEnd, flash_end: p.flashEnd, end: p.end};
 }
+// the map order lights play in (gamedaylights/lightmap.py order())
+const map = JSON.parse(readFileSync(new URL('./map_sample.json', import.meta.url)));
+out.__map_order__ = [...rank(map).keys()];
 console.log(JSON.stringify(out));

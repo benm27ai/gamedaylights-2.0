@@ -106,6 +106,11 @@ export function createMock() {
   const presets = fetch('presets.json').then((r) => r.json()).then((j) => j.shows.map((x) => ({...x, builtin: true})));
   const mine = [];
   const chosen = {'football:td': 'my_whodey'};
+  // a flag only lights the basement; the kitchen and entry sit out the opponent's scores
+  const leftOut = {'football:flag': ['light.living_room_tv_lightstrip', 'light.living_room_shelf', 'light.kitchen_under_cabinet', 'light.living_room_floor_lamp', 'light.entry_sconces'],
+    'football:challenge': ['light.living_room_tv_lightstrip', 'light.living_room_shelf', 'light.kitchen_under_cabinet', 'light.living_room_floor_lamp', 'light.entry_sconces'],
+    opp: ['light.kitchen_under_cabinet', 'light.entry_sconces', 'tw1']};
+  let lightMap = {rooms: {}, pins: {}};   // laid out by the page the first time, like a real install
   mine.push({id: 'my_whodey', name: 'Who Dey roar', about: '', length: 12, end: 'team', loop: false, lanes: {
     team: [{start: 0, dur: 1.2, fx: 'dark', ease: 0.6}, {start: 1.2, dur: 1.4, fx: 'glow', c1: 'primary', b1: 1, ease: 0.4},
       {start: 2.6, dur: 6, fx: 'dance', c1: 'primary', c2: 'secondary', b1: 1, rate: 1.4},
@@ -123,12 +128,13 @@ export function createMock() {
     M('loss', 'Loss', 'Every game', 'fadeout', 'nfl', 'loss'),
   ];
   const celebrations = async () => ({
-    moments: MOMENTS.map((m) => ({...m, show: chosen[m.key] || null})),
+    moments: MOMENTS.map((m) => ({...m, show: chosen[m.key] || null, left_out: leftOut[m.key] || []})),
     shows: [...(await presets), ...mine],
     palettes: [{key: 'nfl:CIN', name: 'Cincinnati Bengals', primary: '#ff5014', secondary: '#ffffff'},
       {key: 'nhl:DET', name: 'Detroit Red Wings', primary: '#ff1430', secondary: '#ffffff'},
       {key: 'eng.1:ARS', name: 'Arsenal', primary: '#ff0107', secondary: '#ffffff'}],
     lights: {team: Object.keys(roles).filter((k) => roles[k] === 'team'), flash: Object.keys(roles).filter((k) => roles[k] === 'flash')},
+    pixels: [{id: 'tw1', name: 'Tree'}], map: lightMap, ha: 'ha1',
   });
 
   let us = 24, them = 17, clock = 252, playing = null, playingUntil = 0, lastScoreAt = t0 - 94, cal = '', delay = 38;
@@ -154,7 +160,7 @@ export function createMock() {
       clock: `${Math.floor(Math.max(0, clock - (now - t0)) / 60)}:${String(Math.floor(Math.max(0, clock - (now - t0)) % 60)).padStart(2, '0')} - 3rd`};
     const picked = Object.keys(roles).length;
     return {
-      version: '2.0.0-dev.2', setup_done: cfg.setup_done, game: g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
+      version: '2.0.0-dev.3', setup_done: cfg.setup_done, game: g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
       feed_lag: 7, last_score: `+7 (${us}-${them})`, ago: Math.round(now - lastScoreAt), hist: hist().map(([a, c, p]) => [a, c, p]),
       muted: false, skipped: null, paused_until: null,
       next_game: {id: '402', abbr: 'DET', opp_abbr: 'TOR', start: now + 3600 * 26},
@@ -187,7 +193,12 @@ export function createMock() {
     theme: (b) => { cfg.theme = b.v === 'off' ? null : b.v; return {}; },
     identify: () => ({}),
     sound: (b) => { Object.assign(cfg.sound, b); return {}; },
-    celebrations: (b) => { if (b.show) chosen[b.moment] = b.show; else delete chosen[b.moment]; return {}; },
+    celebrations: (b) => {
+      if ('show' in b) { if (b.show) chosen[b.moment] = b.show; else delete chosen[b.moment]; }
+      if ('left_out' in b) { if (b.left_out?.length) leftOut[b.moment] = [...b.left_out]; else delete leftOut[b.moment]; }
+      return {};
+    },
+    map: (b) => { lightMap = JSON.parse(JSON.stringify(b.map)); return {map: lightMap}; },
     'shows/save': (b) => {
       const sh = JSON.parse(JSON.stringify(b.show));
       if (!sh.id || !sh.id.startsWith('my_')) sh.id = 'my_' + Math.random().toString(36).slice(2, 8);
@@ -208,7 +219,7 @@ export function createMock() {
     if (p === 'celebrations') return celebrations();
     if (p === 'config') return JSON.parse(JSON.stringify(cfg));
     if (p === 'teams') return {teams: (TEAMS[params.get('league')] || []).map((t) => ({...t, on: cfg.teams.includes(t.key)}))};
-    if (p === 'ha/catalog') return {entities: ENTITIES.map((e) => ({...live(e), role: roles[e.id] || null})), floors: FLOORS, areas: AREAS, labels: LABELS, rich: true, device: 'ha1', options: {}};
+    if (p === 'ha/catalog') return {entities: ENTITIES.map((e) => ({...live(e), role: roles[e.id] || null})), floors: FLOORS, areas: AREAS, labels: LABELS, rich: true, device: 'ha1', options: {}, map: JSON.parse(JSON.stringify(lightMap))};
     if (p === 'ha/states') return {states: Object.fromEntries(ENTITIES.map((e) => { const x = live(e); return [e.id, {on: x.on, rgb: x.rgb, bri: x.bri, available: x.available}]; }))};
     if (p === 'sounds') return {builtin: {horn: 'Goal horn', horn_crowd: 'Goal horn + crowd', airhorn: 'Air horn', crowd: 'Crowd cheer', charge: 'Charge! bugle', fanfare: 'Victory fanfare', whistle: 'Referee whistle', drums: 'Stadium drums', sad: 'Sad trombone'},
       custom: ['who-dey-chant.mp3'],

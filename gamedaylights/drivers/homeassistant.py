@@ -14,6 +14,8 @@ AirPlay, Echo via Alexa Media ...). Ones that support announcements play it over
 and comes back; the rest stop, play the sound and don't resume.
 Commands go Home Assistant -> Zigbee/Z-Wave radio -> light, which is far slower than a LAN light, so the
 celebrations (shows.py) send a few commands a second at most and let each bulb fade itself (`transition`).
+Lights play in map order (lightmap.py: the engine sets `place`), so the team look and a dance alternate
+between neighbours; a moment can leave some lights out (`skip`), which then stay as they are.
 Team lights are saved before the game and put back exactly afterwards (colour mode, colour, brightness, on/off).
 """
 import json
@@ -22,7 +24,7 @@ import threading
 import time
 import urllib.request
 
-from .. import colors, shows
+from .. import colors, lightmap, shows
 from ..util import USER_AGENT, http_json, log
 from .base import SceneDriver
 
@@ -123,6 +125,7 @@ class HomeAssistant(SceneDriver):
         self.flash_ids = [i for i, r in roles.items() if r == "flash"]
         self.kinds = {}            # flash entity -> kind(): how it can flash
         self.gen, self.flashing, self.home = 0, False, None
+        self.place = dict          # () -> {light: rank on the map}; the engine points it at the light map
         self.speaker_ids = list(cfg.get("speakers") or [])
         self.announce = set()      # speakers that play over what's on
         self.volume = int(cfg.get("volume", 40))
@@ -195,12 +198,16 @@ class HomeAssistant(SceneDriver):
             log(f"{self.name}: saved {len(self.saved)} light(s)")
         self.active = True
 
+    def ordered(self, ids, skip=()):
+        """ids in map order, without the ones sitting this out."""
+        return [i for i in lightmap.arrange(ids, self.place()) if i not in skip]
+
     def team(self, palette, transition=0.5):
         self.home = palette
         if not self.active:
             return
         b, a = palette["hue"]
-        self.on(self.team_ids, b, transition=transition, split=a)
+        self.on(self.ordered(self.team_ids), b, transition=transition, split=a)
 
     def release(self):
         self.gen += 1
@@ -223,18 +230,20 @@ class HomeAssistant(SceneDriver):
             self.team(self.home)
 
     # ---- effects ----
-    def effect(self, eff, palette, home, show=None, length=None):
+    def effect(self, eff, palette, home, show=None, length=None, skip=()):
         """Play a celebration (shows.py) in `palette`, then blend back to `home`.
-        Team lights follow the show's team lane; flash lights that are on (and switches) its flash lane."""
+        Team lights follow the show's team lane; flash lights that are on (and switches) its flash lane.
+        skip: lights that sit this one out (they stay as they are)."""
         if not self.ok or show is None:
             return
         plan = shows.compile(show, palette, shows.play_length(show, eff.length) if length is None else length)
-        if plan["flash"] and self.flash_ids and not self.flashing:
-            threading.Thread(target=self._flash, args=(plan,), daemon=True).start()
+        team, flash = self.ordered(self.team_ids, skip), self.ordered(self.flash_ids, skip)
+        if plan["flash"] and flash and not self.flashing:
+            threading.Thread(target=self._flash, args=(plan, flash), daemon=True).start()
         self.home = home
         self.gen += 1
-        if self.active and self.team_ids and plan["team"]:
-            threading.Thread(target=self._effect, args=(plan, self.gen), daemon=True).start()
+        if self.active and team and plan["team"]:
+            threading.Thread(target=self._effect, args=(plan, self.gen, team), daemon=True).start()
 
     def _wait(self, until, gen=None):
         """Sleep until `until`; False if a newer effect (or an interrupt) took over meanwhile."""
@@ -270,24 +279,24 @@ class HomeAssistant(SceneDriver):
                 body["rgb_color"] = list(c["rgb"])
             self._call("turn_on", body)
 
-    def _effect(self, plan, gen):
+    def _effect(self, plan, gen, ids):
         t0 = time.time()
         for c in plan["team"]:
             if not self._wait(t0 + c["t"], gen):
                 return
-            self._send(self.team_ids if c["part"] is None else self.team_ids[c["part"]::2], c)
+            self._send(ids if c["part"] is None else ids[c["part"]::2], c)
         if not self._wait(t0 + plan["team_end"], gen):
             return
         if plan["end"] == "team" and self.home:
             self.team(self.home, transition=1.5)   # blend back, don't jump
 
-    def _flash(self, plan):
+    def _flash(self, plan, flash):
         """The flash lane, on flash lights that are on right now (and switches, on or not), then each one
         goes back to exactly how it was."""
         self.flashing = True
         try:
             now = self.api.switchables()
-            before = {i: snapshot(now[i]) for i in self.flash_ids
+            before = {i: snapshot(now[i]) for i in flash
                       if i in now and (now[i]["state"] == "on" or i.startswith("switch."))}
             if not before:
                 return

@@ -17,7 +17,7 @@ import random
 import threading
 import time
 
-from . import colors, drivers, shows, sounds
+from . import colors, drivers, lightmap, shows, sounds
 from .effects import THEME_LENGTH, THEMES, Bars, Effect, Show, visualizer
 from .config import data_dir
 from .leagues import LEAGUES, league_of
@@ -54,6 +54,7 @@ class Engine:
         except (OSError, ValueError, KeyError):
             pass   # device id -> a visualizer's own state (rings, sparkles...)
         self.mic_k = 0.0   # how far the tree is dancing: 0..1, eased in and out
+        self.sitting_out = set()   # device ids left out of the celebration playing now: they keep team colours
 
     # ---------- devices ----------
     def load_devices(self):
@@ -62,6 +63,8 @@ class Engine:
                 self.safe(d.release)
         self.devices = drivers.build(self.cfg, self.state)
         for d in self.devices:
+            if hasattr(d, "place"):   # Home Assistant lights play in the light map's order
+                d.place = lambda: lightmap.order(self.cfg)
             d.start()
         self.pixels = [d for d in self.devices if d.kind == "pixels"]
         self.scenes = [d for d in self.devices if d.kind == "scene"]
@@ -108,9 +111,10 @@ class Engine:
                 if d.ok and d.active:
                     self.safe(d.keepalive)
 
-    def use(self, pal):
-        for s in self.shows.values():
-            s.use(pal)
+    def use(self, pal, skip=()):
+        for i, s in self.shows.items():
+            if i not in skip:
+                s.use(pal)
 
     def fade_out(self):
         """The next frames blend in from what's showing now, over FADE seconds (no jump after an effect)."""
@@ -183,7 +187,10 @@ class Engine:
             if not (d.ok and d.active and show):
                 continue
             try:
-                f = getattr(show, fn)(s, length) if fn != "team" else show.team(s)
+                if d.id in self.sitting_out:
+                    f = show.team(now)   # (absolute time, like team_frames: no jump either side)
+                else:
+                    f = getattr(show, fn)(s, length) if fn != "team" else show.team(s)
                 if self.mic_k > 0 and fn in THEMES:   # the visualizer, blended in over the theme as it starts / stops
                     st = self.viz_state.setdefault(d.id, {})
                     v = visualizer(show.t, self.bars, now - self.mic["beat_at"], self.cfg["viz"], now, st, f,
@@ -216,23 +223,26 @@ class Engine:
         eff = league.effect(kind)
         pal = eff.palette(pal)
         show = shows.for_event(self.cfg, league, kind)
+        skip = shows.left_out(self.cfg, league, kind)
         length = shows.play_length(show, eff.length)
-        if any(d.ok and d.active for d in self.pixels):
+        self.sitting_out = {d.id for d in self.pixels if d.id in skip}
+        if any(d.ok and d.active and d.id not in skip for d in self.pixels):
             length = max(length, eff.length)
-        log(f"playing {kind}: {show['name']} ({length:.0f}s)")
+        log(f"playing {kind}: {show['name']} ({length:.0f}s)" + (f", {len(skip)} light(s) sitting it out" if skip else ""))
         self.sound(league, kind, eff)
         self.status["playing"] = eff.label or kind
         self.keepalive(force=True)
-        self.use(pal)
+        self.use(pal, self.sitting_out)
         for d in self.scenes:
             if d.ok and d.active:
-                self.safe(d.effect, eff, pal, home, show, shows.play_length(show, eff.length))
+                self.safe(d.effect, eff, pal, home, show, shows.play_length(show, eff.length), skip)
         start = time.time()
         done = self.frames(eff.pixels, length, start, start + length)
         if not done:
             log(f"{kind} interrupted")
             for d in self.scenes:
                 self.safe(d.interrupt)
+        self.sitting_out = set()
         self.use(home)
         self.fade_out()
         self.status["playing"] = None

@@ -223,6 +223,27 @@ your own lights in the page, and **Play on my lights** to try it for real. Built
 your own copy. The logic is `gamedaylights/shows.py`, with a copy in `web/app/shows.js` for the
 preview; a test checks the two agree.
 
+**Which lights join in** is chosen per moment, with the button beside each one on the Celebrations page.
+A penalty flag can light just the basement while a touchdown lights the whole house. A light that sits a
+moment out is left exactly as it is (a team light stays in team colours), and the dance pairs up only
+the lights that join in. Twinkly lights can sit a moment out as well; they keep their team pattern.
+Kept in `config.json` under `left_out`, by moment.
+
+### The light map
+
+**Lights › Map** is a floor plan for each Home Assistant floor (one plan if you don't use floors). Rooms
+are your areas, placed on a 24 × 16 grid the first time and moved or resized from there; each picked
+light starts in the middle of its room until you drag it to where it is. Lights with no area wait beside
+the map until you place them. The map draws what each light shows right now, and **Play it here** runs
+a moment's celebration on it, so you can watch one without the real lights. The timeline editor and the
+light chooser use the same map.
+
+The map also decides the order lights play in: each floor, left to right, then top to bottom. Team
+colours alternate between neighbours in that order, and a dance trades colours between them, so the
+colour moves across the room instead of jumping about. Kept in `config.json` under `map`
+(`gamedaylights/lightmap.py`); `web/app/floorplan.js` draws it, with the glow from Limelight's room
+preview.
+
 ### Between games
 
 <img src="images/themes.gif" width="250" align="right" alt="Themes">
@@ -287,7 +308,8 @@ the whole interface with a made-up house and game.
 ## Your data
 
 - Everything lives in `data/` (or `$GAMEDAYLIGHTS_DATA`):
-  - `config.json`: your choices, including a Home Assistant token if you gave one. Written readable only by you.
+  - `config.json`: your choices (teams, lights, celebrations, the light map), including a Home Assistant
+    token if you gave one. Written readable only by you.
   - `state.json`: learned delays and lights saved mid-game.
 - The browser never receives the token.
 - The web page has **no login**. Run it on your home network, not exposed to the internet.

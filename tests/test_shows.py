@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gamedaylights import shows
+from gamedaylights import lightmap, shows
 from gamedaylights.config import Config
 from gamedaylights.leagues import LEAGUES
 
@@ -115,9 +115,39 @@ class TestShows(unittest.TestCase):
             with self.assertRaises(ValueError):
                 shows.choose(cfg, "hockey:goal", "nope")
 
+    def test_lights_can_sit_a_moment_out(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Config(Path(tmp) / "config.json")
+            cfg["teams"] = ["nfl:CIN"]
+            nfl = LEAGUES["nfl"]
+            self.assertEqual(shows.left_out(cfg, nfl, "flag"), set())   # every light joins in until you choose
+            shows.set_left_out(cfg, "football:flag", ["light.porch", "light.porch", "abc123", 7])
+            self.assertEqual(shows.left_out(cfg, nfl, "flag"), {"light.porch", "abc123"})
+            self.assertEqual(shows.left_out(cfg, nfl, "td"), set())
+            self.assertEqual(shows.left_out(Config(Path(tmp) / "config.json"), LEAGUES["ncaaf"], "flag"),
+                             {"light.porch", "abc123"})   # saved, and the same moment in college football
+            flag = next(m for m in shows.moments(cfg) if m["key"] == "football:flag")
+            self.assertEqual(flag["left_out"], ["light.porch", "abc123"])
+            shows.set_left_out(cfg, "football:flag", [])
+            self.assertNotIn("football:flag", cfg["left_out"])
+            with self.assertRaises(ValueError):
+                shows.set_left_out(cfg, "", ["light.porch"])
 
-if __name__ == "__main__":
-    unittest.main()
+
+class TestLightMap(unittest.TestCase):
+    def test_clean_and_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Config(Path(tmp) / "config.json")
+            m = lightmap.save(cfg, {"rooms": {"kitchen": {"x": 30, "y": -2, "w": 6, "h": 99, "junk": 1}, "": {}},
+                                    "pins": {"light.c": {"x": 9, "y": 1, "f": "up"}, "light.a": {"x": 2, "y": 5, "f": ""},
+                                             "light.b": {"x": 7, "y": 3, "f": ""}, "light.bad": {"x": "?"}}})
+            self.assertEqual(m["rooms"], {"kitchen": {"x": 18.0, "y": 0.0, "w": 6.0, "h": 16.0}})   # kept on the plan
+            self.assertNotIn("light.bad", m["pins"])
+            self.assertEqual(Config(Path(tmp) / "config.json")["map"], m)
+            rank = lightmap.order(cfg)
+            self.assertEqual(sorted(rank, key=rank.get), ["light.a", "light.b", "light.c"])   # each floor, left to right
+            self.assertEqual(lightmap.arrange(["light.x", "light.c", "light.y", "light.a"], rank),
+                             ["light.a", "light.c", "light.x", "light.y"])   # lights not on the map go last
 
 
 class TestBrowserCopy(unittest.TestCase):
@@ -144,6 +174,10 @@ class TestBrowserCopy(unittest.TestCase):
             {"start": 0, "dur": 0.2, "fx": "glow"}, {"start": 0.4, "dur": 1, "fx": "flash", "rate": 0.1},
             {"start": 1.3, "dur": 9, "fx": "dance", "rate": 3}, {"start": 4.9, "dur": 2, "fx": "fade", "c1": "#ff8000", "ease": 3}],
             "flash": [{"start": 1, "dur": 2, "fx": "breathe", "c1": "white", "rate": 1.6}]}}]
+        sample = Config(Path(tempfile.mkdtemp()) / "config.json")
+        sample.data["map"] = json.loads((here / "map_sample.json").read_text())
+        rank = lightmap.order(sample)
+        self.assertEqual(sorted(rank, key=rank.get), js.pop("__map_order__"))   # the same order lights play in
         norm = lambda cmds: [dict(c, rgb=list(c["rgb"]) if c["rgb"] else None) for c in cmds]
         for s in cases:
             py = shows.compile(s, PAL, 40 if s.get("loop") else None)
@@ -152,3 +186,7 @@ class TestBrowserCopy(unittest.TestCase):
             self.assertEqual(norm(py["flash"]), want["flash"], s["id"])
             for k in ("length", "team_end", "flash_end", "end"):
                 self.assertEqual(py[k], want[k], (s["id"], k))
+
+
+if __name__ == "__main__":
+    unittest.main()

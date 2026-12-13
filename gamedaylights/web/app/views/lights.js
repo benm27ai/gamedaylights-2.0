@@ -6,6 +6,7 @@ import {h, icon, mount, plural, debounce} from '../dom.js';
 import {api, act, toast} from '../api.js';
 import {check, swatch, empty, seg, sheet, notice} from '../components.js';
 import {store, refreshStatus} from '../store.js';
+import * as lightMap from './lightmap.js';
 
 const KINDS = {color: ['Colour', 'palette'], white: ['White', 'sun'], onoff: ['On/off', 'power']};
 const ROLES = {team: 'Team colours', flash: 'Flash on scores'};
@@ -17,7 +18,8 @@ const BRANDS = {hue: 'Philips Hue', govee_light_local: 'Govee', govee: 'Govee', 
 export const brandName = (i) => BRANDS[i] || (i ? i.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : 'Other');
 const defaultRole = (e) => (e.kind === 'color' ? 'team' : 'flash');
 
-export function render(root, {embedded} = {}) {
+export function render(root, {embedded, params} = {}) {
+  if (!embedded && params?.[0] === 'map') return lightMap.render(root);
   let cat = null, error = null, loading = true;
   let roles = {};                 // entity -> role (what's saved, plus unsaved edits)
   let saving = 'saved';           // 'saved' | 'saving' | 'error'
@@ -109,7 +111,7 @@ export function render(root, {embedded} = {}) {
         h('h1', {class: 'h1'}, 'Lights'),
         h('p', {class: 'prose small'}, cat ? `Pick the lights that join in on game day. ${plural(n, 'light')} in ${plural(cat.areas.length, 'room')}; team colours go on colour lights, and anything can flash on scores.`
           : 'Pick the lights that join in on game day.')),
-      h('div', {class: 'actions'},
+      h('div', {class: 'actions'}, lightMap.viewSwitch('list'),
         h('button', {class: 'btn btn-ghost btn-sm', onClick: load, disabled: loading, title: 'Reload from Home Assistant'}, icon('refresh', 15), 'Reload')));
   }
 

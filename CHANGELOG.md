@@ -29,6 +29,15 @@ Versions before 2.0 are the original project's.
   on your lights, or make your own on a Limelight-style timeline: a lane per light role, blocks you drag
   and stretch, colours from the team (or any colour), a live preview of your lights, undo, and
   **Play on my lights**.
+- **Light map** (2.0.0-dev.3): **Lights › Map** shows a floor plan for each floor. Rooms come from your Home
+  Assistant areas and are laid out for you; drag them into place, drag a corner to resize, and drag each
+  light to where it is. The map shows what every light is doing now, and plays any celebration in the
+  page. Lights play in map order, so neighbours alternate in the team look and a dance moves from one
+  light to the next.
+- **Choose the lights for each moment** (2.0.0-dev.3): on the Celebrations page every moment has its own
+  set of lights, so a penalty flag can light just the basement while a touchdown lights the whole house.
+  Tap lights on the map or tick them room by room. A light that sits a moment out keeps doing what it was
+  doing. Twinkly lights can sit out too.
 - **Flash on scores works on any light:** colour lights follow the celebration's flash lane, white-only
   lights follow its brightness, and on/off lights and switches switch with it.
 - **Teams page:**

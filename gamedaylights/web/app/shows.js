@@ -153,20 +153,23 @@ function follow(cmds, t, start) {
  */
 export function simulate(plan, t, lights, pal) {
   const out = {team: [], flash: []};
-  const BLEND = 1.5;
-  for (let i = 0; i < lights.team; i++) {
-    const home = {rgb: i % 2 ? pal.secondary : pal.primary, bri: 1};
-    const mine = plan.team.filter((c) => c.part === null || c.part === i % 2);
-    if (plan.teamEnd && plan.end === 'team') mine.push({t: plan.teamEnd, rgb: home.rgb, bri: 1, tr: BLEND});
-    out.team.push(follow(mine, t, home));
-  }
-  for (let i = 0; i < lights.flash; i++) {
-    const home = {rgb: [255, 196, 140], bri: 0.55};
-    const mine = plan.flash.filter((c) => c.part === null || c.part === i % 2);
-    if (plan.flashEnd) mine.push({t: plan.flashEnd, rgb: home.rgb, bri: home.bri, tr: 1});
-    out.flash.push(follow(mine, t, home));
-  }
+  for (let i = 0; i < lights.team; i++) out.team.push(lightAt(plan, t, 'team', {rgb: i % 2 ? pal.secondary : pal.primary, bri: 1}, i % 2));
+  for (let i = 0; i < lights.flash; i++) out.flash.push(lightAt(plan, t, 'flash', ROOM_LIGHT, i % 2));
   return out;
+}
+
+export const ROOM_LIGHT = {rgb: [255, 196, 140], bri: 0.55};   // a flash light, as it might be before the show
+
+/**
+ * One light at time t. lane: 'team' | 'flash'; home: how it looks before (and after) the show; part: 0 / 1,
+ * its turn in a dance (every other light, in map order, counting only the lights that join in).
+ * Team lights blend back to the team look over 1.5 s; flash lights go back to how they were over 1 s.
+ */
+export function lightAt(plan, t, lane, home, part) {
+  const mine = plan[lane].filter((c) => c.part === null || c.part === part);
+  if (lane === 'team' && plan.teamEnd && plan.end === 'team') mine.push({t: plan.teamEnd, rgb: home.rgb, bri: home.bri, tr: 1.5});
+  if (lane === 'flash' && plan.flashEnd) mine.push({t: plan.flashEnd, rgb: home.rgb, bri: home.bri, tr: 1});
+  return follow(mine, t, home);
 }
 
 /** CSS colour of a light state, dimmed the way it looks in a room (never fully black while on). */

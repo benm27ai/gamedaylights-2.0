@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, colors, discovery, shows, sounds
+from . import __version__, colors, discovery, lightmap, shows, sounds
 from .config import DELAY_PRESETS
 from .drivers import TYPES
 from .drivers import homeassistant as ha_drv
@@ -183,6 +183,9 @@ class App:
         roles = d.get("lights") or {}
         return {"moments": shows.moments(cfg), "shows": shows.all_shows(cfg), "palettes": pals,
                 "lights": {lane: [i for i, r in roles.items() if r == lane] for lane in shows.LANES},
+                "pixels": [{"id": x["id"], "name": x.get("name") or "Twinkly"} for x in cfg["devices"]
+                           if x["type"] == "twinkly" and x.get("enabled", True)],
+                "map": lightmap.get(cfg), "ha": d.get("id"),
                 "fx": list(shows.FX), "min_rate": shows.MIN_RATE, "max_length": shows.MAX_LENGTH}
 
     def teams(self, league):
@@ -272,7 +275,7 @@ def make_handler(app):
                     cat = ha_drv.catalog(d["host"], d["key"])
                     for x in cat["entities"]:
                         x["role"] = roles.get(x["id"])
-                    return self.reply(dict(cat, device=d["id"], options=d.get("options") or {}))
+                    return self.reply(dict(cat, device=d["id"], options=d.get("options") or {}, map=lightmap.get(app.cfg)))
                 if p == "/api/lights":   # Home Assistant: lights to pick roles for
                     d = app.cfg.device(q.get("id"))
                     if not d or d["type"] != "homeassistant" or not d.get("key"):
@@ -368,8 +371,13 @@ def make_handler(app):
                     raise ValueError("not one of your teams")
                 fields = {k: b[k] for k in ("mode", "devices", "watch", "win") if k in b}
                 return {"team": cfg.set_team(key, **fields)}
-            elif p == "/api/celebrations":   # {"moment": "football:td", "show": "swell" | null}
-                shows.choose(cfg, str(b.get("moment") or ""), b.get("show"))
+            elif p == "/api/celebrations":   # {"moment": "football:td", "show": "swell" | null, "left_out": [ids]}
+                if "show" in b:
+                    shows.choose(cfg, str(b.get("moment") or ""), b.get("show"))
+                if "left_out" in b:
+                    shows.set_left_out(cfg, b.get("moment"), b["left_out"] if isinstance(b["left_out"], list) else [])
+            elif p == "/api/map":   # the light map: {"rooms": {...}, "pins": {...}}
+                return {"map": lightmap.save(cfg, b.get("map"))}
             elif p == "/api/shows/save":
                 s = shows.save(cfg, b.get("show"))
                 return {"show": dict(s, builtin=False), "msg": f"Saved \u201c{s['name']}\u201d."}
