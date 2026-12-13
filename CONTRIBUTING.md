@@ -34,3 +34,8 @@ If you are reporting a timing problem, please include:
 2. Tag `vX.Y.Z` and push the tag. Then:
    - CI publishes the Docker image (`X.Y.Z`, `X.Y`, `latest`) for amd64, arm64 and armv7, which the
      Home Assistant add-on installs.
+
+Test builds: pushing to a branch listed in `.github/workflows/docker.yml` publishes an image tagged with
+the version in `__init__.py`. Add the repository to Home Assistant as `https://github.com/OWNER/REPO#BRANCH`
+to install it, and bump the version (both places, e.g. `2.0.0-dev.2`) for each build you want Home
+Assistant to offer as an update.

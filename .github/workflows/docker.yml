@@ -1,9 +1,12 @@
 name: docker
 # Builds the image for x86 and ARM (Raspberry Pi) and publishes it to GitHub Container Registry:
 #   main branch -> :edge     tag v1.2.3 -> :1.2.3, :1.2, :latest
+#   a test branch below -> :<version in gamedaylights/__init__.py>, so the Home Assistant add-on can be
+#   installed from that branch (Repositories: https://github.com/OWNER/REPO#BRANCH). Bump the version in
+#   __init__.py and config.yaml for each test build, so Home Assistant offers the update.
 on:
   push:
-    branches: [main]
+    branches: [main, claude/vibrant-turing-fm1zq2]
     tags: ["v*"]
 permissions:
   contents: read
@@ -20,6 +23,8 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - id: ver
+        run: echo "v=$(sed -n 's/^__version__ = \"\(.*\)\"/\1/p' gamedaylights/__init__.py)" >> "$GITHUB_OUTPUT"
       - id: meta
         uses: docker/metadata-action@v5
         with:
@@ -29,6 +34,7 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=${{ steps.ver.outputs.v }},enable=${{ startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' }}
       - uses: docker/build-push-action@v6
         with:
           context: .
