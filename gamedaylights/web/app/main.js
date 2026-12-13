@@ -75,7 +75,7 @@ function drawChrome() {
     const ok = s.ha?.ok, err = store.error;
     mount(conn, h('span', {class: ['dot', err ? 'bad' : ok ? 'ok' : 'warn']}),
       h('span', {class: 'ellipsis'}, err ? 'Server unreachable' : ok ? 'Home Assistant connected' : s.ha?.connected ? 'Home Assistant not answering' : 'Home Assistant not connected'));
-    app.querySelector('#side-ver').textContent = 'Version ' + s.version;
+    app.querySelector('#side-ver').textContent = (DEMO ? 'Demo: a made-up house and game · ' : 'Version ') + s.version;
   }
 }
 
