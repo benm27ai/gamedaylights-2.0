@@ -51,6 +51,7 @@ A personal fork of [roundmango/gamedaylights](https://github.com/roundmango/game
 - Fantasy mode (ESPN fantasy league: your players' scores trigger mini celebrations).
 
 ## How we build it
+- Decision: GamedayLights 2.0 stays a **separate app** from Limelight. Reuse Limelight's timeline editor and room preview code by copying or sharing it, not by merging the apps.
 1. Create a new GitHub repo under your account and copy the original code in, keeping LICENSE and attribution.
 2. Work in a Claude Code session attached to that repo (and to `limelight`, so the timeline editor can be reused).
 3. Build in this order: light picker, then map, then roles/behaviors, then timeline editor, then house rules, then tablet card.
