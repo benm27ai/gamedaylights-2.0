@@ -56,16 +56,20 @@ house and a live game. Nothing it does reaches a light.
 
 ### Home Assistant add-on
 
+Add-ons need Home Assistant OS (or a Supervised install). Home Assistant in Docker has no add-on store:
+run GamedayLights with Python instead (below) and connect it with a token.
+
 1. Go to **Settings → Add-ons → Add-on store → ⋮ → Repositories**.
-2. Add `https://github.com/benm27ai/gamedaylights-2.0`.
+2. Add `https://github.com/benm27ai/gamedaylights-2.0`. To try a branch before it's merged, add
+   `#` and the branch name to the end, for example
+   `https://github.com/benm27ai/gamedaylights-2.0#claude/vibrant-turing-fm1zq2`.
 3. Install **GamedayLights** and open **Game-day lights** in the sidebar.
 
 Inside the add-on, Home Assistant is connected already. On your phone, open
 `http://homeassistant.local:8471`.
 
 The add-on installs the image CI publishes to `ghcr.io/benm27ai/gamedaylights-2.0` when a version is
-tagged. While this repository is private, so is that image; make it public (or tag a release from a public
-copy) before installing it on Home Assistant.
+tagged (`vX.Y.Z`, matching `version` in `homeassistant/gamedaylights/config.yaml`).
 
 ### Python 3.9+
 
