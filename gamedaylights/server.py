@@ -8,34 +8,52 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, colors, discovery, sounds
+from . import __version__, colors, discovery, lightmap, rules, shows, sounds
 from .config import DELAY_PRESETS
-from .drivers import PAIRERS, TYPES
+from .drivers import TYPES
 from .drivers import homeassistant as ha_drv
-from .drivers import hue as hue_drv
-from .effects import THEMES, VISUALIZERS
+from .effects import THEME_HUE, THEMES, VISUALIZERS
 from .leagues import LEAGUES
 from .util import log
 
 WEB = Path(__file__).parent / "web"
-STATIC = {"/": "index.html", "/setup": "setup.html", "/app.css": "app.css", "/common.js": "common.js",
-          "/index.js": "index.js", "/setup.js": "setup.js", "/favicon.svg": "favicon.svg",
-          "/apple-touch-icon.png": "apple-touch-icon.png", "/icon-192.png": "icon-192.png", "/icon-512.png": "icon-512.png",
-          "/manifest.webmanifest": "manifest.webmanifest"}
+PAGES = {"/", "/setup", "/index.html"}   # the app is one page; /setup is the old setup page's address
 SOUND_TYPES = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac",
                ".ogg": "audio/ogg", ".flac": "audio/flac"}
-CTYPES = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png",
-          ".webmanifest": "application/manifest+json"}
+CTYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+          ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json",
+          ".json": "application/json"}
+
+
+def static_file(path):
+    """The file under web/ for a URL path, or None (no escaping the folder, only known types)."""
+    if path in PAGES:
+        return WEB / "index.html"
+    try:
+        f = (WEB / path.lstrip("/")).resolve()
+        f.relative_to(WEB.resolve())
+    except (ValueError, OSError):
+        return None
+    return f if f.is_file() and f.suffix in CTYPES else None
 
 
 class App:
-    """What the request handler needs: config, state, engine, plus background jobs (pairing, scans)."""
+    """What the request handler needs: config, state, engine, plus background jobs (network scans)."""
 
     def __init__(self, cfg, state, engine):
         self.cfg, self.state, self.engine = cfg, state, engine
         threading.Thread(target=self._sounds, daemon=True).start()
-        self.pairing = {}   # device id -> {"state": "waiting"|"paired"|"error"|"timeout", "msg", "until"}
         self.scan = {"running": False, "found": [], "at": 0}
+        if ha_drv.in_addon() and not any(d["type"] == "homeassistant" for d in cfg["devices"]):
+            self.add_device({"type": "homeassistant", "host": ha_drv.SUPERVISOR, "name": "Home Assistant"})
+            log("home assistant: connected to the one this add-on runs in")
+
+    def ha_device(self, dev_id=None):
+        """The Home Assistant device (the one asked for, else the first), connected or not."""
+        for d in self.cfg["devices"]:
+            if d["type"] == "homeassistant" and (dev_id in (None, "", d["id"])):
+                return d
+        return None
 
     # ---- devices ----
     @staticmethod
@@ -57,7 +75,7 @@ class App:
         d = {"id": uuid.uuid4().hex[:8], "type": t, "name": body.get("name") or "", "enabled": True}
         if host:
             d["host"] = host
-        if t in ("hue", "homeassistant"):
+        if t == "homeassistant":
             d["lights"] = {}
         if t == "homeassistant" and host == ha_drv.SUPERVISOR:
             d["key"] = "supervisor"   # the add-on's own token is used (it lives in the environment, not here)
@@ -65,10 +83,6 @@ class App:
             d["leds"] = int(body.get("leds") or 200)
             d["layout"] = {"turns": 7}
             d["name"] = d["name"] or "Preview (in this page)"
-        if t == "wled":
-            d["layout"] = {"turns": 1, "reverse": False}
-        if t == "govee":
-            d["role"] = "team"
         with self.cfg.lock:
             self.cfg["devices"].append(d)
             self.cfg.save()
@@ -80,7 +94,7 @@ class App:
         if not d:
             raise ValueError("no such device")
         with self.cfg.lock:
-            for k in ("name", "enabled", "brightness", "layout", "lights", "udp_port", "leds", "role", "volume", "speakers", "when"):
+            for k in ("name", "enabled", "brightness", "layout", "lights", "leds", "volume", "speakers", "options"):
                 if k in body:
                     d[k] = body[k]
             self.cfg.save()
@@ -92,38 +106,6 @@ class App:
             self.cfg["devices"] = [d for d in self.cfg["devices"] if d["id"] != dev_id]
             self.cfg.save()
         self.engine.reload = True
-
-    PAIR_HELP = {"hue": "Press the round button on top of the bridge now...",
-                 "nanoleaf": "Hold the power button on the controller for 5-7 seconds, until the lights flash...",
-                 "syncbox": "Hold the button on the front of the Sync Box for 3 seconds, until it blinks green..."}
-
-    def start_pair(self, dev_id):
-        """Hue bridge or Nanoleaf: keep asking for a key for 60 s while the user presses the button."""
-        d = self.cfg.device(dev_id)
-        if not d or d["type"] not in PAIRERS:
-            raise ValueError("this device doesn't need pairing")
-        job = {"state": "waiting", "msg": self.PAIR_HELP[d["type"]], "until": time.time() + 60}
-        self.pairing[dev_id] = job
-
-        def run():
-            while time.time() < job["until"]:
-                try:
-                    key = PAIRERS[d["type"]](d["host"])
-                except Exception as e:
-                    job.update(state="error", msg=f"Couldn't reach it: {e}")
-                    return
-                if key:
-                    with self.cfg.lock:
-                        d["key"] = key
-                        self.cfg.save()
-                    self.engine.reload = True
-                    job.update(state="paired", msg="Paired!")
-                    log(f"{d['type']} {d['host']}: paired")
-                    return
-                time.sleep(2)
-            job.update(state="timeout", msg="The button wasn't pressed in time. Try again.")
-        threading.Thread(target=run, daemon=True).start()
-        return job
 
     def run_scan(self):
         if self.scan["running"]:
@@ -156,7 +138,8 @@ class App:
             "last_score": e.status["last_score"], "ago": int(t - at) if at else None,
             "hist": [[round(t - a, 1), c, p] for a, c, p in e.status["hist"]],
             "muted": bool(self.state["muted"]), "skipped": self.state["muted"],
-            "paused_until": self.state["paused_until"] if e.paused() else None,
+            "paused_until": self.state["paused_until"] if e.paused(max_age=float("inf")) else None,
+            "rules": dict(e.rules.summary(), held=e.held if e.held and t - e.held["at"] < 600 else None),
             "next_game": {k: (e.status.get("next_game") or {}).get(k) for k in ("id", "abbr", "opp_abbr", "start")}
                          if e.status.get("next_game") else None, "cal": e.status["cal_msg"], "pending_taps": len(e.status["taps"]),
             "tap_label": lg.tap_label, "tap_help": lg.tap_help, "period_label": lg.period_label,
@@ -164,13 +147,61 @@ class App:
             "theme": cfg["theme"], "theme_now": e.status["theme_now"], "themes": THEMES,
             "playing": e.status["playing"],
             "devices": [d.status() for d in e.devices],
+            "ha": self.ha_status(),
             "has_pixels": any(d.kind == "pixels" for d in e.devices),
-            "has_hue": any(d.type == "hue" for d in e.devices), "theme_hue": cfg["theme_hue"],
             "dancing": time.time() - e.mic["at"] < 1.5, "airplay": bool(os.environ.get("AIRPLAY_PIPE")) and os.path.exists(os.environ["AIRPLAY_PIPE"]),
-            "timing": {k: g.get("report") for k, g in e.gaps.items()}, "viz": cfg["viz"], "viz_album": cfg["viz_album"], "music_hue": cfg["music_hue"], "now_playing": e.now_playing_status(), "visualizers": {k: v[0] for k, v in VISUALIZERS.items()},
+            "timing": {k: g.get("report") for k, g in e.gaps.items()}, "viz": cfg["viz"], "viz_album": cfg["viz_album"], "now_playing": e.now_playing_status(), "visualizers": {k: v[0] for k, v in VISUALIZERS.items()},
+            "theme_colours": {k: ["#%02x%02x%02x" % c for c in v[0]] for k, v in THEME_HUE.items()},
             "teams": cfg["teams"], "test_buttons": {l.id: l.test_buttons for l in LEAGUES.values()},
             "league_names": {l.id: l.name for l in LEAGUES.values()},
         }
+
+    def ha_status(self):
+        d = self.ha_device()
+        if not d:
+            return {"in_addon": ha_drv.in_addon(), "id": None}
+        drv = next((x for x in self.engine.devices if x.id == d["id"]), None)
+        roles = d.get("lights") or {}
+        return {"in_addon": ha_drv.in_addon(), "id": d["id"], "connected": bool(d.get("key")),
+                "ok": bool(drv and drv.ok), "error": drv.error if drv else None, "host": d.get("host"),
+                "picked": len(roles), "team": sum(r == "team" for r in roles.values()),
+                "flash": sum(r == "flash" for r in roles.values())}
+
+    def celebrations(self):
+        """For the Celebrations page: moments, shows, your teams' colours (to preview in) and your lights."""
+        cfg, pals = self.cfg, []
+        names = {}
+        for lid in dict.fromkeys(k.split(":", 1)[0] for k in cfg["teams"]):
+            try:
+                names.update({t["key"]: t["name"] for t in LEAGUES[lid].teams()})   # (also learns their colours)
+            except Exception:
+                pass
+        for key in cfg["teams"]:
+            base, accent = colors.palette(key)["hue"]
+            pals.append({"key": key, "name": names.get(key, key.split(":", 1)[-1]),
+                         "primary": "#%02x%02x%02x" % tuple(base), "secondary": "#%02x%02x%02x" % tuple(accent)})
+        d = self.ha_device() or {}
+        roles = d.get("lights") or {}
+        return {"moments": shows.moments(cfg), "shows": shows.all_shows(cfg), "palettes": pals,
+                "lights": {lane: [i for i, r in roles.items() if r == lane] for lane in shows.LANES},
+                "pixels": [{"id": x["id"], "name": x.get("name") or "Twinkly"} for x in cfg["devices"]
+                           if x["type"] == "twinkly" and x.get("enabled", True)],
+                "map": lightmap.get(cfg), "ha": d.get("id"),
+                "fx": list(shows.FX), "min_rate": shows.MIN_RATE, "max_length": shows.MAX_LENGTH}
+
+    def house_rules(self, fresh=True):
+        """For the House rules page: the rules, and what each one says right now."""
+        e = self.engine
+        res = e.rules.check(5 if fresh else float("inf"))
+        det = e.rules.detail
+        return {"rules": rules.get(self.cfg), "ha": bool(e.ha_config()),
+                "now": {"hold": res["hold"], "vacation": res["vacation"], "quiet_rooms": res["quiet_rooms"],
+                        "clock": det.get("now"), "sensors": det.get("states") or {},
+                        "limelight": det.get("limelight"), "room_lights": det.get("room_lights") or {},
+                        "room_names": det.get("rooms") or {},
+                        "error": det.get("error")},
+                "paused_until": self.state["paused_until"] if e.paused(max_age=float("inf")) else None,
+                "held": e.held}
 
     def teams(self, league):
         lg = LEAGUES[league]
@@ -207,10 +238,10 @@ def make_handler(app):
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             p = u.path
             try:
-                if p == "/" and not app.cfg["setup_done"]:
-                    return self.redirect("setup")   # relative: works behind a path prefix (Home Assistant ingress)
-                if p in STATIC:
-                    f = WEB / STATIC[p]
+                if p == "/setup":   # the old setup page: now a part of the app
+                    return self.redirect("./#/setup")   # relative: works behind a path prefix (Home Assistant ingress)
+                f = None if p.startswith("/api/") else static_file(p)
+                if f:
                     return self.reply(f.read_bytes(), ctype=CTYPES[f.suffix])
                 if p == "/api/status":
                     return self.reply(app.status())
@@ -233,14 +264,23 @@ def make_handler(app):
                                            leagues=[{"id": l.id, "name": l.name, "sport": l.sport} for l in LEAGUES.values()]))
                 if p == "/api/teams":
                     return self.reply({"teams": app.teams(q.get("league", "nfl"))})
+                if p == "/api/celebrations":
+                    return self.reply(app.celebrations())
+                if p == "/api/rules":
+                    return self.reply(app.house_rules())
+                if p == "/api/ha/entities":   # the house rules' pickers: {"bed": [...], "vacation": [...]}
+                    d = app.ha_device(q.get("id"))
+                    if not d or not d.get("key"):
+                        return self.reply({"error": "Home Assistant isn't connected"}, 400)
+                    every = ha_drv.list_entities(d["host"], d["key"], tuple(dict.fromkeys(rules.BED_DOMAINS + rules.VACATION_DOMAINS)))
+                    return self.reply({"bed": [x for x in every if x["id"].split(".", 1)[0] in rules.BED_DOMAINS],
+                                       "vacation": [x for x in every if x["id"].split(".", 1)[0] in rules.VACATION_DOMAINS]})
                 if p == "/api/preview":
                     return self.reply({"devices": [{"id": d.id, "name": d.name, "colors": d.last,
                                                     "y": [round(v, 3) for v in d.y], "a": [round(v, 3) for v in d.a]}
                                                    for d in app.engine.pixels if d.type == "preview" and d.ok]})
                 if p == "/api/scan":
                     return self.reply({"running": app.scan["running"], "found": app.scan["found"], "at": app.scan["at"]})
-                if p in ("/api/pair", "/api/hue/pair"):
-                    return self.reply(app.pairing.get(q.get("id"), {"state": "idle"}))
                 if p == "/api/speakers":   # Home Assistant media players, for the sound picker
                     d = app.cfg.device(q.get("id"))
                     if not d or d["type"] != "homeassistant" or not d.get("key"):
@@ -248,14 +288,25 @@ def make_handler(app):
                     picked = set(d.get("speakers") or [])
                     return self.reply({"speakers": [dict(s, on=s["id"] in picked)
                                                     for s in ha_drv.list_speakers(d["host"], d["key"])]})
-                if p in ("/api/hue/lights", "/api/lights"):   # Hue bridge or Home Assistant: lights to pick roles for
-                    d = app.cfg.device(q.get("id"))
+                if p in ("/api/ha/catalog", "/api/ha/states"):   # the light picker
+                    d = app.ha_device(q.get("id"))
                     if not d or not d.get("key"):
-                        return self.reply({"error": "not paired"}, 400)
+                        return self.reply({"error": "Home Assistant isn't connected"}, 400)
+                    if p == "/api/ha/states":
+                        ids = [i for i in (q.get("ids") or "").split(",") if i]
+                        return self.reply({"states": ha_drv.live_states(d["host"], d["key"], ids or None)})
                     roles = d.get("lights") or {}
-                    drv = ha_drv if d["type"] == "homeassistant" else hue_drv
+                    cat = ha_drv.catalog(d["host"], d["key"])
+                    for x in cat["entities"]:
+                        x["role"] = roles.get(x["id"])
+                    return self.reply(dict(cat, device=d["id"], options=d.get("options") or {}, map=lightmap.get(app.cfg)))
+                if p == "/api/lights":   # Home Assistant: lights to pick roles for
+                    d = app.cfg.device(q.get("id"))
+                    if not d or d["type"] != "homeassistant" or not d.get("key"):
+                        return self.reply({"error": "not connected"}, 400)
+                    roles = d.get("lights") or {}
                     return self.reply({"lights": [dict(l, role=roles.get(l["id"], "none"))
-                                                  for l in drv.list_lights(d["host"], d["key"])]})
+                                                  for l in ha_drv.list_lights(d["host"], d["key"])]})
                 return self.reply({"error": "not found"}, 404)
             except Exception as e:
                 log("web error:", self.path, type(e).__name__, e)
@@ -295,7 +346,7 @@ def make_handler(app):
             elif p == "/api/probe":
                 found = discovery.probe_host(b.get("host", "").strip())
                 if not found:
-                    raise ValueError("No Twinkly, WLED, Hue bridge, Nanoleaf, Govee light or Home Assistant answered at that address.")
+                    raise ValueError("No Twinkly, Sonos speaker or Home Assistant answered at that address.")
                 return {"device": found}
             elif p == "/api/devices/add":
                 return {"device": app.add_device(b)}
@@ -305,11 +356,11 @@ def make_handler(app):
                 app.remove_device(b.get("id"))
             elif p == "/api/devices/test":
                 e.request("test:" + str(b.get("id")))
-            elif p in ("/api/pair", "/api/hue/pair"):
-                return app.start_pair(b.get("id"))
-            elif p in ("/api/hue/identify", "/api/identify"):
+            elif p == "/api/identify":
                 d = cfg.device(b.get("id"))
-                (ha_drv if d["type"] == "homeassistant" else hue_drv).identify(d["host"], d["key"], b.get("light"))
+                if not d or d["type"] != "homeassistant":
+                    raise ValueError("no such Home Assistant")
+                ha_drv.identify(d["host"], d.get("key"), b.get("light"))
             elif p == "/api/devices/token":   # Home Assistant outside the add-on: a long-lived access token
                 d = cfg.device(b.get("id"))
                 tok = (b.get("token") or "").strip()
@@ -330,7 +381,7 @@ def make_handler(app):
                 cfg.update(teams=list(dict.fromkeys(teams)))
                 log("teams now:", ", ".join(cfg["teams"]) or "none")
             elif p == "/api/settings":
-                for k in ("celebrate_opp", "flags", "theme_hue", "viz", "viz_album", "music_hue", "pregame_minutes", "after_win_hours", "setup_done", "shuffle_minutes"):
+                for k in ("celebrate_opp", "flags", "viz", "viz_album", "pregame_minutes", "after_win_hours", "setup_done", "shuffle_minutes"):
                     if k in b:
                         cfg[k] = b[k]
                 cfg.save()
@@ -344,6 +395,28 @@ def make_handler(app):
                     raise ValueError("not one of your teams")
                 fields = {k: b[k] for k in ("mode", "devices", "watch", "win") if k in b}
                 return {"team": cfg.set_team(key, **fields)}
+            elif p == "/api/celebrations":   # {"moment": "football:td", "show": "swell" | null, "left_out": [ids]}
+                if "show" in b:
+                    shows.choose(cfg, str(b.get("moment") or ""), b.get("show"))
+                if "left_out" in b:
+                    shows.set_left_out(cfg, b.get("moment"), b["left_out"] if isinstance(b["left_out"], list) else [])
+            elif p == "/api/rules":   # house rules: {"rules": {bed, vacation, limelight, quiet}}
+                r = rules.save(cfg, b.get("rules"))
+                e.rules.at = 0   # check them again now
+                log("house rules saved")
+                return dict(app.house_rules(), rules=r)
+            elif p == "/api/map":   # the light map: {"rooms": {...}, "pins": {...}}
+                return {"map": lightmap.save(cfg, b.get("map"))}
+            elif p == "/api/shows/save":
+                s = shows.save(cfg, b.get("show"))
+                return {"show": dict(s, builtin=False), "msg": f"Saved \u201c{s['name']}\u201d."}
+            elif p == "/api/shows/delete":
+                shows.delete(cfg, str(b.get("id") or ""))
+            elif p == "/api/shows/try":   # play a show (saved or not) on the lights right now
+                if not any(d.ok for d in e.scenes):
+                    raise ValueError("Home Assistant isn't connected, so there are no lights to play it on.")
+                key = b.get("team") if b.get("team") in cfg["teams"] else (cfg["teams"][0] if cfg["teams"] else None)
+                e.request(("show", b.get("show") or {}, key))
             elif p == "/api/tap":
                 return {"msg": e.tap()}
             elif p == "/api/saw":

@@ -1,0 +1,279 @@
+// Made-up data for ?demo: a house in Home Assistant, a live game, teams. Lets the interface be designed
+// and checked without Home Assistant, lights or a game on. Nothing here talks to the network.
+
+const NFL = `ARI Arizona Cardinals 97233F 000000|ATL Atlanta Falcons A71930 000000|BAL Baltimore Ravens 29126F 9E7C0C|BUF Buffalo Bills 00338D C60C30|CAR Carolina Panthers 0085CA 101820|CHI Chicago Bears 0B162A C83803|CIN Cincinnati Bengals FB4F14 000000|CLE Cleveland Browns 311D00 FF3C00|DAL Dallas Cowboys 003594 869397|DEN Denver Broncos FB4F14 002244|DET Detroit Lions 0076B6 B0B7BC|GB Green Bay Packers 203731 FFB612|HOU Houston Texans 03202F A71930|IND Indianapolis Colts 002C5F A2AAAD|JAX Jacksonville Jaguars 101820 D7A22A|KC Kansas City Chiefs E31837 FFB81C|LV Las Vegas Raiders 000000 A5ACAF|LAC Los Angeles Chargers 0080C6 FFC20E|LAR Los Angeles Rams 003594 FFA300|MIA Miami Dolphins 008E97 FC4C02|MIN Minnesota Vikings 4F2683 FFC62F|NE New England Patriots 002244 C60C30|NO New Orleans Saints D3BC8D 101820|NYG New York Giants 0B2265 A71930|NYJ New York Jets 125740 000000|PHI Philadelphia Eagles 004C54 A5ACAF|PIT Pittsburgh Steelers 000000 FFB612|SF San Francisco 49ers AA0000 B3995D|SEA Seattle Seahawks 002244 69BE28|TB Tampa Bay Buccaneers D50A0A FF7900|TEN Tennessee Titans 0C2340 4B92DB|WSH Washington Commanders 5A1414 FFB612`;
+const NHL = `BOS Boston Bruins FFB81C 000000|DET Detroit Red Wings CE1126 FFFFFF|SEA Seattle Kraken 001628 99D9D9|TOR Toronto Maple Leafs 00205B FFFFFF|VGK Vegas Golden Knights B4975A 333F42|COL Colorado Avalanche 6F263D 236192`;
+const EPL = `ARS Arsenal EF0107 FFFFFF|CHE Chelsea 034694 DBA111|LIV Liverpool C8102E 00B2A9|MCI Manchester City 6CABDD 1C2C5B|MUN Manchester United DA291C FBE122|TOT Tottenham Hotspur 132257 FFFFFF`;
+
+function teamList(league, src, path) {
+  return src.split('|').map((row) => {
+    const p = row.split(' ');
+    const abbr = p[0], color = '#' + p[p.length - 2], alt = '#' + p[p.length - 1], name = p.slice(1, -2).join(' ');
+    return {key: `${league}:${abbr}`, abbr, name, short: name.split(' ').slice(-1)[0], id: abbr, color, alt,
+      logo: `https://a.espncdn.com/i/teamlogos/${path}/500/${abbr.toLowerCase()}.png`,
+      logo_dark: `https://a.espncdn.com/i/teamlogos/${path}/500-dark/${abbr.toLowerCase()}.png`};
+  });
+}
+const TEAMS = {nfl: teamList('nfl', NFL, 'nfl'), nhl: teamList('nhl', NHL, 'nhl'), 'eng.1': teamList('eng.1', EPL, 'soccer')};
+
+const FLOORS = [{id: 'main', name: 'Main floor'}, {id: 'upstairs', name: 'Upstairs'}, {id: 'basement', name: 'Basement'}];
+const AREAS = [
+  {id: 'living_room', name: 'Living room', floor: 'main'}, {id: 'kitchen', name: 'Kitchen', floor: 'main'},
+  {id: 'dining_room', name: 'Dining room', floor: 'main'}, {id: 'entry', name: 'Entry', floor: 'main'},
+  {id: 'office', name: 'Office', floor: 'main'}, {id: 'primary_bedroom', name: 'Primary bedroom', floor: 'upstairs'},
+  {id: 'kids_room', name: "Kids' room", floor: 'upstairs'}, {id: 'hallway', name: 'Hallway', floor: 'upstairs'},
+  {id: 'family_room', name: 'Family room', floor: 'basement'}, {id: 'bar', name: 'Bar', floor: 'basement'},
+  {id: 'backyard', name: 'Backyard', floor: null},
+];
+const LABELS = [{id: 'accent', name: 'Accent'}, {id: 'game_day', name: 'Game day'}, {id: 'holiday', name: 'Holiday'}, {id: 'outdoor', name: 'Outdoor'}];
+
+// id, name, area, kind, integration, maker, labels, on, rgb, bri, extra
+const L = (id, name, area, kind, integration, manufacturer, labels, on, rgb, bri, extra = {}) =>
+  Object.assign({id, name, domain: id.split('.')[0], area, kind, integration, manufacturer, model: null, labels, group: false,
+    on, available: true, rgb: on ? rgb : null, bri: on ? bri : 0}, extra);
+const WARM = '#ffb46b', SOFT = '#ffcf9e', COOL = '#f4f1ff';
+const ENTITIES = [
+  L('light.living_room_floor_lamp', 'Floor lamp', 'living_room', 'color', 'hue', 'Signify', ['accent'], true, WARM, .62),
+  L('light.living_room_tv_lightstrip', 'TV lightstrip', 'living_room', 'color', 'hue', 'Signify', ['accent', 'game_day'], true, '#5a7bff', .8),
+  L('light.living_room_ceiling_1', 'Ceiling 1', 'living_room', 'white', 'zha', 'IKEA of Sweden', [], true, SOFT, .45),
+  L('light.living_room_ceiling_2', 'Ceiling 2', 'living_room', 'white', 'zha', 'IKEA of Sweden', [], true, SOFT, .45),
+  L('light.living_room_shelf', 'Shelf glow', 'living_room', 'color', 'govee_light_local', 'Govee', ['accent', 'game_day'], true, '#ff7a3d', .7),
+  L('light.living_room_go', 'Hue Go', 'living_room', 'color', 'hue', 'Signify', ['game_day'], false, null, 0),
+  L('light.living_room', 'Living room', 'living_room', 'color', 'hue', 'Signify', [], true, WARM, .6, {group: true}),
+  L('light.kitchen_pendants', 'Pendants', 'kitchen', 'white', 'zha', 'Sengled', [], true, COOL, .9),
+  L('light.kitchen_under_cabinet', 'Under-cabinet', 'kitchen', 'color', 'mqtt', 'Gledopto', ['accent'], true, '#ffd7a8', .5),
+  L('light.kitchen_island', 'Island', 'kitchen', 'color', 'hue', 'Signify', [], false, null, 0),
+  L('light.dining_chandelier', 'Chandelier', 'dining_room', 'white', 'lutron_caseta', 'Lutron', [], false, null, 0),
+  L('light.dining_sideboard', 'Sideboard lamp', 'dining_room', 'color', 'lifx', 'LIFX', ['accent'], true, '#ff9e5a', .4),
+  L('light.entry_sconces', 'Sconces', 'entry', 'white', 'zwave_js', 'Zooz', [], true, WARM, .3),
+  L('switch.entry_tree', 'Christmas tree', 'entry', 'onoff', 'tplink', 'TP-Link', ['holiday'], true, WARM, 1),
+  L('light.office_desk', 'Desk lamp', 'office', 'color', 'hue', 'Signify', [], false, null, 0),
+  L('light.office_bias', 'Monitor bias', 'office', 'color', 'govee_light_local', 'Govee', ['accent'], false, null, 0),
+  L('light.primary_bedroom_lamp_left', 'Bedside left', 'primary_bedroom', 'color', 'hue', 'Signify', [], false, null, 0),
+  L('light.primary_bedroom_lamp_right', 'Bedside right', 'primary_bedroom', 'color', 'hue', 'Signify', [], false, null, 0),
+  L('light.primary_bedroom_ceiling', 'Ceiling', 'primary_bedroom', 'white', 'zha', 'IKEA of Sweden', [], false, null, 0),
+  L('light.kids_room_nightlight', 'Nightlight', 'kids_room', 'color', 'zha', 'Innr', [], true, '#7d6bff', .12),
+  L('light.kids_room_stars', 'Star projector', 'kids_room', 'color', 'tuya', 'Tuya', [], false, null, 0),
+  L('light.hallway_ceiling', 'Ceiling', 'hallway', 'white', 'zha', 'IKEA of Sweden', [], false, null, 0),
+  L('light.family_room_tv_backlight', 'TV backlight', 'family_room', 'color', 'hue', 'Signify', ['game_day'], true, '#ff6a1f', .85),
+  L('light.family_room_corner_left', 'Corner lamp left', 'family_room', 'color', 'hue', 'Signify', ['game_day', 'accent'], true, '#ff6a1f', .7),
+  L('light.family_room_corner_right', 'Corner lamp right', 'family_room', 'color', 'hue', 'Signify', ['game_day', 'accent'], true, '#1d1d1d', .7),
+  L('light.family_room_cove', 'Ceiling cove', 'family_room', 'color', 'wled', 'WLED', ['game_day'], true, '#ff6a1f', .55),
+  L('light.family_room_recessed', 'Recessed', 'family_room', 'white', 'lutron_caseta', 'Lutron', [], true, SOFT, .25),
+  L('light.family_room_twinkly', 'Twinkly wall', 'family_room', 'color', 'twinkly', 'LEDWORKS', ['game_day'], true, '#ff6a1f', .9),
+  L('light.bar_shelves', 'Bar shelves', 'bar', 'color', 'govee_light_local', 'Govee', ['game_day', 'accent'], true, '#ff6a1f', .8),
+  L('light.bar_pendants', 'Bar pendants', 'bar', 'white', 'zha', 'Sengled', [], true, WARM, .5),
+  L('switch.bar_goal_light', 'Goal light', 'bar', 'onoff', 'tplink', 'TP-Link', ['game_day'], false, null, 0),
+  L('light.bar_neon', 'Neon sign', 'bar', 'onoff', 'shelly', 'Shelly', [], true, '#ff4d6d', 1),
+  L('light.backyard_string', 'String lights', 'backyard', 'white', 'tplink', 'TP-Link', ['outdoor'], false, null, 0),
+  L('light.backyard_flood', 'Floodlight', 'backyard', 'white', 'zwave_js', 'Leviton', ['outdoor'], false, null, 0),
+  L('light.backyard_uplights', 'Uplights', 'backyard', 'color', 'hue', 'Signify', ['outdoor', 'holiday'], false, null, 0),
+  L('light.porch', 'Porch', null, 'color', 'hue', 'Signify', ['outdoor'], true, WARM, .7),
+  L('light.basement', 'Basement (all)', 'family_room', 'color', 'group', null, [], true, '#ff6a1f', .7, {group: true}),
+  L('switch.garage_fan', 'Garage fan', null, 'onoff', 'tplink', 'TP-Link', [], false, null, 0),
+  L('light.guest_lamp', 'Guest lamp', 'office', 'color', 'hue', 'Signify', [], false, null, 0, {available: false}),
+];
+const ROLES = {
+  'light.family_room_tv_backlight': 'team', 'light.family_room_corner_left': 'team', 'light.family_room_corner_right': 'team',
+  'light.family_room_cove': 'team', 'light.bar_shelves': 'team', 'light.living_room_tv_lightstrip': 'team',
+  'light.living_room_shelf': 'team', 'light.family_room_twinkly': 'team', 'light.bar_neon': 'flash',
+  'switch.bar_goal_light': 'flash', 'light.kitchen_under_cabinet': 'flash', 'light.living_room_floor_lamp': 'flash',
+  'light.bar_pendants': 'flash', 'light.entry_sconces': 'flash',
+  'light.primary_bedroom_lamp_left': 'team', 'light.primary_bedroom_lamp_right': 'team', 'light.kids_room_stars': 'flash',
+};
+
+const THEMES = {x_candy: 'Candy cane', x_warm: 'Warm white', x_vintage: 'Vintage', x_snow: 'Snowfall', x_garland: 'Garland & star', x_aurora: 'Northern lights', x_rainbow: 'Rainbow', x_fire: 'Yule log', x_icicles: 'Icicles', x_ornaments: 'Ornaments'};
+const THEME_COLOURS = {x_candy: ['#ff0000', '#ffffff', '#ff0000', '#ffffff', '#ff0000'], x_warm: ['#ffaa50', '#ffaa50', '#ffaa50', '#ffaa50', '#ffaa50'], x_vintage: ['#ff0000', '#00a028', '#003cff', '#ff6e00', '#ffb428'], x_snow: ['#0a145a', '#ffffff', '#0a145a', '#ffffff', '#0a145a'], x_garland: ['#00a028', '#ffb428', '#00a028', '#ff0000', '#ffb428'], x_aurora: ['#00ff5a', '#00c8b4', '#7800ff', '#00c8b4', '#00ff5a'], x_rainbow: ['#ff0000', '#ff8c00', '#00c800', '#0050ff', '#a000ff'], x_fire: ['#ff3c00', '#ff7800', '#ff1e00', '#ff8c0a', '#ff3c00'], x_icicles: ['#96c8ff', '#ffffff', '#96c8ff', '#ffffff', '#96c8ff'], x_ornaments: ['#ff0000', '#ffb428', '#0050ff', '#00a028', '#c800c8']};
+
+// house rules: two bed sensors, a vacation toggle, Limelight installed, two quiet rooms
+const SENSORS = [
+  {id: 'binary_sensor.bed_my_side', name: 'Bed: my side', state: 'off', class: 'occupancy', room: 'Primary bedroom'},
+  {id: 'binary_sensor.bed_partner_side', name: 'Bed: partner’s side', state: 'on', class: 'occupancy', room: 'Primary bedroom'},
+  {id: 'input_boolean.goodnight', name: 'Goodnight mode', state: 'off', class: null, room: ''},
+  {id: 'binary_sensor.front_door', name: 'Front door', state: 'off', class: 'door', room: 'Entry'},
+  {id: 'binary_sensor.family_room_motion', name: 'Family room motion', state: 'on', class: 'motion', room: 'Family room'},
+  {id: 'binary_sensor.kids_room_window', name: 'Kids’ room window', state: 'off', class: 'window', room: "Kids' room"},
+  {id: 'switch.coffee_maker', name: 'Coffee maker', state: 'off', class: 'outlet', room: 'Kitchen'},
+];
+const VACATION = [
+  {id: 'input_boolean.vacation_mode', name: 'Vacation mode', state: 'off', class: null, room: ''},
+  {id: 'input_boolean.guest_mode', name: 'Guest mode', state: 'off', class: null, room: ''},
+  {id: 'input_boolean.goodnight', name: 'Goodnight mode', state: 'off', class: null, room: ''},
+  {id: 'alarm_control_panel.house', name: 'House alarm', state: 'disarmed', class: null, room: ''},
+  {id: 'switch.coffee_maker', name: 'Coffee maker', state: 'off', class: 'outlet', room: 'Kitchen'},
+];
+
+export function createMock() {
+  const t0 = Date.now() / 1000;
+  const roles = {...ROLES};
+  const cfg = {
+    setup_done: true, teams: ['nfl:CIN', 'nhl:DET', 'eng.1:ARS'], celebrate_opp: true, flags: true, theme: 'x_aurora',
+    viz: 'glow', viz_album: true, pregame_minutes: 60, after_win_hours: 2, delay_preset: 'livetv', shuffle_minutes: 5,
+    delay: {default: 35, 'nfl:CIN': 38}, team_settings: {'nhl:DET': {mode: 'wins', win: 'short'}},
+    sound: {on: true, url: 'http://192.168.1.20:8471', sounds: {}, team: {}},
+    devices: [
+      {id: 'ha1', type: 'homeassistant', host: 'supervisor', name: 'Home Assistant', enabled: true, paired: true, lights: roles, speakers: ['media_player.family_room_sonos']},
+      {id: 'tw1', type: 'twinkly', host: '192.168.1.48', name: 'Tree', enabled: true, brightness: .8, layout: {}},
+    ],
+    presets: {antenna: {label: 'Antenna (over the air)', delay: 6}, cable: {label: 'Cable / satellite box', delay: 10},
+      livetv: {label: 'Live TV app (YouTube TV, Hulu Live, Sling ...)', delay: 35}, streaming: {label: 'Streaming service (Peacock, Prime, ESPN+ ...)', delay: 45}},
+    leagues: [{id: 'nfl', name: 'NFL', sport: 'Football'}, {id: 'ncaaf', name: 'College football (FBS)', sport: 'Football'},
+      {id: 'nhl', name: 'NHL', sport: 'Hockey'}, {id: 'nba', name: 'NBA', sport: 'Basketball'}, {id: 'wnba', name: 'WNBA', sport: 'Basketball'},
+      {id: 'mlb', name: 'MLB', sport: 'Baseball'}, {id: 'eng.1', name: 'Premier League', sport: 'Soccer'}, {id: 'usa.1', name: 'MLS', sport: 'Soccer'}],
+  };
+  // celebrations: the real built-in shows (presets.json), the moments for the demo's sports, your own shows
+  const presets = fetch('presets.json').then((r) => r.json()).then((j) => j.shows.map((x) => ({...x, builtin: true})));
+  const mine = [];
+  const chosen = {'football:td': 'my_whodey'};
+  // a flag only lights the basement; the kitchen and entry sit out the opponent's scores
+  const leftOut = {'football:flag': ['light.living_room_tv_lightstrip', 'light.living_room_shelf', 'light.kitchen_under_cabinet', 'light.living_room_floor_lamp', 'light.entry_sconces'],
+    'football:challenge': ['light.living_room_tv_lightstrip', 'light.living_room_shelf', 'light.kitchen_under_cabinet', 'light.living_room_floor_lamp', 'light.entry_sconces'],
+    opp: ['light.kitchen_under_cabinet', 'light.entry_sconces', 'tw1']};
+  let lightMap = {rooms: {}, pins: {}};   // laid out by the page the first time, like a real install
+  let rules = {bed: {ids: ['binary_sensor.bed_my_side', 'binary_sensor.bed_partner_side'], need: 'all'}, vacation: 'input_boolean.vacation_mode',
+    limelight: true, quiet: {primary_bedroom: {from: '22:00', to: '07:00'}, kids_room: {from: '19:30', to: '07:30'}}};
+  let pausedUntil = null;
+  const held = {what: 'flag', why: 'A Limelight show is playing', at: Date.now() / 1000 - 1500};
+  const hhmm = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const inWindow = (n, f, t) => (f === t ? true : f < t ? f <= n && n < t : n >= f || n < t);
+  const ruleNow = () => {
+    const ents = Object.fromEntries([...SENSORS, ...VACATION].map((e) => [e.id, e]));
+    const yes = (id) => (id.startsWith('alarm_control_panel.') ? ents[id]?.state === 'armed_vacation' : ents[id]?.state === 'on');
+    const b = rules.bed.ids;
+    const inBed = b.filter(yes);
+    const hold = b.length && (rules.bed.need === 'all' ? inBed.length === b.length : inBed.length)
+      ? (b.length < 2 ? 'Bedtime' : rules.bed.need === 'all' ? 'Everyone’s in bed' : 'Someone’s in bed') : null;
+    const clock = hhmm();
+    const quiet = Object.entries(rules.quiet).filter(([, q]) => inWindow(clock, q.from, q.to)).map(([a]) => a);
+    return {hold, vacation: !!(rules.vacation && yes(rules.vacation)), quiet_rooms: quiet, clock,
+      sensors: Object.fromEntries([...b, rules.vacation].filter(Boolean).map((id) => [id, {state: ents[id]?.state ?? null, name: ents[id]?.name || id, yes: yes(id)}])),
+      limelight: rules.limelight ? {state: 'idle', show: null} : null,
+      room_lights: {}, room_names: Object.fromEntries(AREAS.map((a) => [a.id, a.name])), error: null};
+  };
+  mine.push({id: 'my_whodey', name: 'Who Dey roar', about: '', length: 12, end: 'team', loop: false, lanes: {
+    team: [{start: 0, dur: 1.2, fx: 'dark', ease: 0.6}, {start: 1.2, dur: 1.4, fx: 'glow', c1: 'primary', b1: 1, ease: 0.4},
+      {start: 2.6, dur: 6, fx: 'dance', c1: 'primary', c2: 'secondary', b1: 1, rate: 1.4},
+      {start: 8.6, dur: 3.4, fx: 'breathe', c1: 'primary', c2: 'primary', b1: 1, b2: 0.45, rate: 2.2}],
+    flash: [{start: 1.2, dur: 4, fx: 'flash', c1: 'primary', c2: 'primary', b1: 1, b2: 0.3, rate: 1}]}});
+  const M = (key, label, group, def, league, kind) => ({key, label, group, default: def, try: {league, kind}});
+  const MOMENTS = [
+    M('football:kickoff', 'Kickoff', 'Football', 'sunrise', 'nfl', 'kickoff'), M('football:td', 'Touchdown', 'Football', 'swell', 'nfl', 'td'),
+    M('football:fg', 'Field goal', 'Football', 'glow', 'nfl', 'fg'), M('football:pat', 'Extra point', 'Football', 'nod', 'nfl', 'pat'),
+    M('football:two', 'Two-point / safety', 'Football', 'glow', 'nfl', 'two'), M('football:flag', 'Penalty flag', 'Football', 'flagwave', 'nfl', 'flag'),
+    M('football:challenge', 'Challenge flag', 'Football', 'flagwave', 'nfl', 'challenge'),
+    M('hockey:puckdrop', 'Puck drop', 'Hockey', 'sunrise', 'nhl', 'puckdrop'), M('hockey:goal', 'Goal', 'Hockey', 'swell', 'nhl', 'goal'),
+    M('soccer:kickoff', 'Kick-off', 'Soccer', 'sunrise', 'eng.1', 'kickoff'), M('soccer:goal', 'Goal', 'Soccer', 'swell', 'eng.1', 'goal'),
+    M('opp', 'Their score', 'Every game', 'glow', 'nfl', 'opp_td'), M('win', 'Win', 'Every game', 'victory', 'nfl', 'win_short'),
+    M('loss', 'Loss', 'Every game', 'fadeout', 'nfl', 'loss'),
+  ];
+  const celebrations = async () => ({
+    moments: MOMENTS.map((m) => ({...m, show: chosen[m.key] || null, left_out: leftOut[m.key] || []})),
+    shows: [...(await presets), ...mine],
+    palettes: [{key: 'nfl:CIN', name: 'Cincinnati Bengals', primary: '#ff5014', secondary: '#ffffff'},
+      {key: 'nhl:DET', name: 'Detroit Red Wings', primary: '#ff1430', secondary: '#ffffff'},
+      {key: 'eng.1:ARS', name: 'Arsenal', primary: '#ff0107', secondary: '#ffffff'}],
+    lights: {team: Object.keys(roles).filter((k) => roles[k] === 'team'), flash: Object.keys(roles).filter((k) => roles[k] === 'flash')},
+    pixels: [{id: 'tw1', name: 'Tree'}], map: lightMap, ha: 'ha1',
+  });
+
+  let us = 24, them = 17, clock = 252, playing = null, playingUntil = 0, lastScoreAt = t0 - 94, cal = '', delay = 38;
+  const hist = () => {
+    const now = Date.now() / 1000, el = now - t0;
+    return [0, 20, 40, 60].map((a) => [a, clock - el + a, 3]);
+  };
+  const live = (e) => {
+    const r = roles[e.id];
+    if (!r || !e.on) return e;
+    if (e.kind === 'color' && r === 'team') {
+      const k = (Math.floor(Date.now() / 4000) + e.id.length) % 3;
+      return {...e, rgb: k === 2 ? '#202020' : '#fb4f14', bri: k === 2 ? .55 : .85};
+    }
+    return e;
+  };
+
+  const status = () => {
+    const now = Date.now() / 1000;
+    if (playing && now > playingUntil) playing = null;
+    const g = {id: '401', league: 'nfl', team: 'nfl:CIN', opp: 'nfl:PIT', abbr: 'CIN', opp_abbr: 'PIT', rank: 0, start: t0 - 5400,
+      state: 'in', final: false, period: 3, clock_s: Math.max(0, clock - (now - t0)), us, them,
+      clock: `${Math.floor(Math.max(0, clock - (now - t0)) / 60)}:${String(Math.floor(Math.max(0, clock - (now - t0)) % 60)).padStart(2, '0')} - 3rd`};
+    const picked = Object.keys(roles).length;
+    return {
+      version: '2.0.0-alpha.4', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
+      feed_lag: 7, last_score: `+7 (${us}-${them})`, ago: Math.round(now - lastScoreAt), hist: hist().map(([a, c, p]) => [a, c, p]),
+      muted: false, skipped: null, paused_until: pausedUntil,
+      rules: (() => { const n = ruleNow(); return {hold: n.hold, vacation: n.vacation ? 'Vacation mode' : null, quiet: n.quiet_rooms.map((a) => AREAS.find((x) => x.id === a)?.name || a),
+        quiet_ids: n.quiet_rooms, limelight: n.limelight?.state || null, held}; })(),
+      next_game: {id: '402', abbr: 'DET', opp_abbr: 'TOR', start: now + 3600 * 26},
+      cal: cal || '', pending_taps: 0, tap_label: 'Snap!', tap_help: 'Tap the instant you see the ball snapped on TV. Do it on 2-3 plays.',
+      period_label: 'Q', periods: 4, has_clock: true, clock_up: false,
+      theme: cfg.theme, theme_now: null, themes: THEMES, theme_colours: THEME_COLOURS, playing,
+      devices: [{id: 'ha1', type: 'homeassistant', kind: 'scene', name: 'Home Assistant', ok: true, error: null, active: true, team_lights: 8, flash_lights: 6},
+        {id: 'tw1', type: 'twinkly', kind: 'pixels', name: 'Tree', ok: true, error: null, active: true, leds: 250}],
+      ha: {in_addon: true, id: 'ha1', connected: true, ok: true, error: null, host: 'supervisor', picked,
+        team: Object.values(roles).filter((r) => r === 'team').length, flash: Object.values(roles).filter((r) => r === 'flash').length},
+      has_pixels: true, dancing: false, airplay: false, timing: {}, viz: cfg.viz, viz_album: true, now_playing: null,
+      visualizers: {glow: 'Glow', bars: 'Equalizer', rings: 'Rings', sparkle: 'Sparkle', wave: 'Wave', fire: 'Fire', strobe: 'Party strobe', spectrum: 'Spectrum'},
+      teams: cfg.teams,
+      test_buttons: {nfl: [['td', 'Touchdown'], ['fg', 'Field goal'], ['kickoff', 'Kickoff'], ['opp_td', 'Their touchdown'], ['flag', 'Penalty flag'], ['challenge', 'Challenge flag']],
+        nhl: [['goal', 'Goal'], ['puckdrop', 'Puck drop'], ['opp_goal', 'Their goal']], 'eng.1': [['goal', 'Goal'], ['kickoff', 'Kick-off'], ['opp_goal', 'Their goal']]},
+      league_names: {nfl: 'NFL', nhl: 'NHL', 'eng.1': 'Premier League', nba: 'NBA', mlb: 'MLB'},
+    };
+  };
+
+  const POST = {
+    tap: () => { cal = 'Got it. ESPN posts plays a minute or two late, so it gets matched shortly...'; setTimeout(() => { cal = 'Matched your tap to Q3 4:31: (Shotgun) J.Burrow pass short right to J.Chase. Delay 38s → 37s.'; delay = 37; }, 2500); return {msg: ''}; },
+    saw: () => ({msg: 'Thanks. ESPN\'s scoreboard runs about 7s behind the real play; scores now allow for that. TV delay stays 38s.'}),
+    delay: (b) => { delay = b.v; return {}; },
+    play: (b) => { playing = ({td: 'Touchdown', fg: 'Field goal', kickoff: 'Kickoff', opp_td: 'Their touchdown', win: 'Win'})[b.kind] || b.kind; playingUntil = Date.now() / 1000 + 8; if (b.kind === 'td') { us += 7; lastScoreAt = Date.now() / 1000; } return {}; },
+    stop: () => { playing = null; return {}; },
+    'devices/update': (b) => { const d = cfg.devices.find((x) => x.id === b.id); if (d && b.lights) { for (const k of Object.keys(roles)) delete roles[k]; Object.assign(roles, b.lights); } if (d) Object.assign(d, b); return {device: d}; },
+    teams: (b) => { cfg.teams = b.teams; return {}; },
+    team: (b) => { cfg.team_settings[b.key] = {...(cfg.team_settings[b.key] || {}), ...b}; delete cfg.team_settings[b.key].key; return {team: {mode: 'all', devices: null, watch: null, win: 'full', ...cfg.team_settings[b.key]}}; },
+    settings: (b) => { Object.assign(cfg, b); if (b.delay_preset) cfg.delay.default = cfg.presets[b.delay_preset].delay; return {}; },
+    theme: (b) => { cfg.theme = b.v === 'off' ? null : b.v; return {}; },
+    identify: () => ({}),
+    sound: (b) => { Object.assign(cfg.sound, b); return {}; },
+    celebrations: (b) => {
+      if ('show' in b) { if (b.show) chosen[b.moment] = b.show; else delete chosen[b.moment]; }
+      if ('left_out' in b) { if (b.left_out?.length) leftOut[b.moment] = [...b.left_out]; else delete leftOut[b.moment]; }
+      return {};
+    },
+    map: (b) => { lightMap = JSON.parse(JSON.stringify(b.map)); return {map: lightMap}; },
+    rules: (b) => { rules = JSON.parse(JSON.stringify(b.rules)); return {rules, ha: true, now: ruleNow(), paused_until: pausedUntil, held}; },
+    pause: (b) => { pausedUntil = b.hours == null ? -1 : Date.now() / 1000 + b.hours * 3600; return {}; },
+    resume: () => { pausedUntil = null; return {}; },
+    'shows/save': (b) => {
+      const sh = JSON.parse(JSON.stringify(b.show));
+      if (!sh.id || !sh.id.startsWith('my_')) sh.id = 'my_' + Math.random().toString(36).slice(2, 8);
+      const i = mine.findIndex((x) => x.id === sh.id);
+      if (i < 0) mine.push(sh); else mine[i] = sh;
+      return {show: sh, msg: `Saved \u201c${sh.name}\u201d.`};
+    },
+    'shows/delete': (b) => { const i = mine.findIndex((x) => x.id === b.id); if (i >= 0) mine.splice(i, 1); for (const k of Object.keys(chosen)) if (chosen[k] === b.id) delete chosen[k]; return {}; },
+    'shows/try': (b) => { playing = b.show?.name || 'Celebration'; playingUntil = Date.now() / 1000 + (b.show?.length || 8); return {}; },
+  };
+
+  return async (path, body) => {
+    await new Promise((r) => setTimeout(r, 60 + Math.random() * 120));
+    const [p, q] = path.split('?');
+    const params = new URLSearchParams(q || '');
+    if (body !== undefined) return (POST[p] || (() => ({})))(body) || {};
+    if (p === 'status') return status();
+    if (p === 'celebrations') return celebrations();
+    if (p === 'rules') return {rules: JSON.parse(JSON.stringify(rules)), ha: true, now: ruleNow(), paused_until: pausedUntil, held};
+    if (p === 'ha/entities') return {bed: SENSORS, vacation: VACATION};
+    if (p === 'config') return JSON.parse(JSON.stringify(cfg));
+    if (p === 'teams') return {teams: (TEAMS[params.get('league')] || []).map((t) => ({...t, on: cfg.teams.includes(t.key)}))};
+    if (p === 'ha/catalog') return {entities: ENTITIES.map((e) => ({...live(e), role: roles[e.id] || null})), floors: FLOORS, areas: AREAS, labels: LABELS, rich: true, device: 'ha1', options: {}, map: JSON.parse(JSON.stringify(lightMap))};
+    if (p === 'ha/states') return {states: Object.fromEntries(ENTITIES.map((e) => { const x = live(e); return [e.id, {on: x.on, rgb: x.rgb, bri: x.bri, available: x.available}]; }))};
+    if (p === 'sounds') return {builtin: {horn: 'Goal horn', horn_crowd: 'Goal horn + crowd', airhorn: 'Air horn', crowd: 'Crowd cheer', charge: 'Charge! bugle', fanfare: 'Victory fanfare', whistle: 'Referee whistle', drums: 'Stadium drums', sad: 'Sad trombone'},
+      custom: ['who-dey-chant.mp3'],
+      categories: {big: {label: 'Big score (touchdown, goal, home run)', default: 'horn_crowd'}, small: {label: 'Small score (field goal, two-point)', default: 'airhorn'},
+        start: {label: 'Game start (kickoff, puck drop)', default: 'charge'}, flag: {label: 'Penalty / challenge flag', default: 'whistle'}, win: {label: 'Win', default: 'fanfare'}, opp: {label: 'Their score', default: null}}, speakers: []};
+    if (p === 'speakers') return {speakers: [{id: 'media_player.family_room_sonos', name: 'Family room Sonos', room: 'Family room', announce: true, on: true}, {id: 'media_player.kitchen_nest', name: 'Kitchen display', room: 'Kitchen', announce: false, on: false}]};
+    if (p === 'preview') return {devices: []};
+    if (p === 'scan') return {running: false, found: [], at: 0};
+    return {};
+  };
+}

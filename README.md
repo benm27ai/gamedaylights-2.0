@@ -1,111 +1,88 @@
+<p align="center"><img src="docs/images/logo.svg" width="96" alt="GamedayLights logo"></p>
+
 # GamedayLights 2.0
 
-> A personal fork of [roundmango/gamedaylights](https://github.com/roundmango/gamedaylights) (MIT License, original copyright retained in LICENSE), reworked around Home Assistant: a searchable Home Assistant light picker, a light map, per-light behaviors, and a Limelight-style timeline editor. See [SPEC.md](SPEC.md) for the plan.
+**Your Home Assistant lights celebrate when your team scores, at the moment you see it on your TV.**
 
----
+> A fork of [roundmango/gamedaylights](https://github.com/roundmango/gamedaylights) (MIT licence; the
+> original copyright is kept in [LICENSE](LICENSE)), rebuilt around Home Assistant with a new interface.
+> [SPEC.md](SPEC.md) has the plan; [CHANGELOG.md](CHANGELOG.md) has what's changed.
 
-<p align="center"><img src="docs/images/logo.svg" width="120" alt="GamedayLights logo"></p>
+<p align="center"><img src="docs/images/v2-game.png" width="860" alt="The Game page: a live scoreboard, TV sync and what's on the lights"></p>
 
-# GamedayLights
-
-**Your lights celebrate when your team scores, at the moment you see it on your TV.**
-
-<p align="center">
-  <img src="docs/images/touchdown.gif" width="250" alt="Touchdown">
-  <img src="docs/images/goal.gif" width="250" alt="Hockey goal">
-  <img src="docs/images/themes.gif" width="250" alt="Between-game themes">
-</p>
-
-> **New in 0.6.0:** your lights as a **music visualizer**: AirPlay music (colours from the album cover)
-> or your phone's microphone, eight styles, Hue lights joining in. Plus game-day **sounds** on Sonos and
-> Home Assistant speakers, Hue lights that **match your theme**, and a **TV backlight** that celebrates even
-> with a Hue Sync Box.
-> **0.5.0:** a new logo, a restyled game page with a live scoreboard, and add it to your phone's
-> home screen like an app.
-> **0.4.1:** WNBA, Eredivisie and a dozen more soccer leagues and cups; skip a game or pause
-> everything when you're away.
-> **0.4.0:** works with any light in Home Assistant (Zigbee, Z-Wave, Matter), no Hue bridge needed.
-> **0.3.0:** per-team settings (wins only, which lights, own TV delay) and international soccer.
-> [All changes →](CHANGELOG.md)
-
-Touchdowns and goals set off a celebration in your team's colours. While the game is on, soft
-team-colour stripes run on your lights. Between games, pick an ambient theme.
+Touchdowns and goals set off a celebration in your team's colours. While the game is on, your lights
+stay in team colours. Between games, pick an ambient theme, or let the lights dance to music.
 
 - **Timed to your TV, not the live feed.** Lights fire when the score is on *your* screen, never before.
   Tap **Snap!** or **Puck drop!** a couple of times during a game and the app matches your taps to the
   play-by-play, setting your TV delay to the second.
-- **Lights:**
-  - Twinkly, WLED, Nanoleaf, Philips Hue (gradient lights included) and Govee (LAN Control).
-  - Any light in Home Assistant: Zigbee (ZHA or Zigbee2MQTT), Z-Wave, Matter and more.
-  - An on-screen virtual tree, to try it without any hardware.
-- **Leagues:**
-  - NFL, college football, NHL, NBA, WNBA, MLB.
-  - Soccer: Premier League, Championship, MLS, NWSL, LaLiga, Bundesliga, Serie A, Ligue 1, Eredivisie,
-    Primeira Liga, Scottish Premiership, Belgian Pro League, Süper Lig, Liga MX, Brasileirão, Argentina's
-    Liga Profesional; Champions League, Europa League, Conference League; FA Cup, Carabao Cup, Copa del Rey,
-    DFB-Pokal, U.S. Open Cup.
-  - International soccer: men's and women's World Cups and qualifying, Euros, Copa América, Gold Cup,
-    Nations Leagues, Olympics and friendlies. Penalty-shootout wins count as wins.
-- **Each sport celebrates its own way:**
-  - Football: touchdowns and field goals.
-  - Hockey: the goal lamp.
-  - Basketball (NBA, WNBA): lead changes, big runs and buzzer-beaters (not every basket).
-  - Baseball: runs, home runs and grand slams.
-- **Sounds (optional, off until you turn them on):** a goal horn, whistle or fanfare on Sonos speakers or
-  any speaker in Home Assistant, timed with the lights; or upload your team's own touchdown song.
-- **Hue extras:** Hue lights can take the tree theme's colours between games, and a **TV backlight** (a
-  lightstrip behind the TV) celebrates scores; with a Hue Sync Box, syncing pauses for the celebration and
-  then carries on.
-- **A music visualizer between games:** play music over AirPlay (the tree takes its colours from the album
-  cover) or let your phone's microphone listen. Smooth styles for the living room, lively ones for a party;
-  Hue lights can join in. **[Music guide →](docs/music.md)**
-- **Set per team:** the whole game for one team, just a short win celebration for another; which lights
-  each team uses; and a different TV delay for teams you watch differently (antenna for one, a stream
-  for another).
-- **Puts everything back:** every light returns exactly to how it was after the game, even after a
-  restart.
-- **Simple to run:** set up from your phone.
-- **Runs almost anywhere:** Docker, a Home Assistant add-on, a Windows or Mac tray app, or plain Python
-  (standard library only; Pillow is optional, for album-cover colours and the tray icon).
+- **Any light in Home Assistant:** Hue, Zigbee (ZHA or Zigbee2MQTT), Z-Wave, Matter, Govee, WLED, LIFX
+  and the rest, through their Home Assistant integrations. Twinkly lights connect directly too, for effects
+  that run pixel by pixel.
+- **A light picker built for big houses:** search; filter by floor, room, label, brand, colour / white /
+  on-off and what's on now; pick a whole room at once; see each light's colour live; blink one to find it.
+  Groups are hidden by default so no bulb is driven twice. Switches can join in: a plug with a goal lamp
+  on it flashes on scores.
+- **Two roles for a light:** **team colours** (the whole game, and the full celebration on every score)
+  or **flash on scores** (left as it is, and joins in when your team scores if it's on).
+- **A map of your house:** rooms from Home Assistant, each light where it really is. It shows what your
+  lights are doing now, plays celebrations so you can watch them without the real lights, and sets the
+  order lights play in: a dance moves from one light to its neighbour.
+- **The right lights for each moment:** a penalty flag can light just the basement while a touchdown
+  lights the whole house. Lights that sit a moment out keep doing what they were doing.
+- **House rules:** no celebrations once everyone's in bed (from your bed or sleep sensors); nothing at all
+  in vacation mode, set here or followed from Home Assistant; no celebrations while a
+  [Limelight](https://github.com/benm27ai/limelight) show plays; and quiet hours for any room, so the
+  bedroom sits games out after 10 PM.
+- **Smooth celebrations, and a timeline to make your own:** every change fades on the bulb itself and
+  nothing flashes faster than about once a second. Pick a celebration for each moment (touchdown, goal,
+  kickoff, win ...), or open one in the timeline editor: drag blocks (glow, breathe, dance, fade, flash,
+  dark) on a lane per light role, preview it on your own lights in the page, then play it for real.
+- **Leagues:** NFL, college football, NHL, NBA, WNBA, MLB, and soccer from the Premier League and MLS to
+  the World Cup, with the cups and international competitions in between.
+- **Each sport celebrates its own way:** touchdowns and field goals; the goal lamp; lead changes, runs and
+  buzzer-beaters (not every basket); runs, home runs and grand slams.
+- **Set per team:** the whole game for one team, just the win for another; which lights each team uses;
+  and its own TV delay for a team you watch a different way.
+- **Sounds (optional):** a goal horn, whistle or fanfare on your Home Assistant speakers, timed with the
+  lights; or upload your team's own song.
+- **A music visualizer between games:** from AirPlay or your phone's microphone. [Music guide →](docs/music.md)
+- **Puts everything back:** every light returns to exactly how it was after the game, even after a restart.
 
 **[How it works →](docs/how-it-works.md)**
 
-## Quick start
+<p>
+  <img src="docs/images/v2-lights.png" width="49%" alt="The light picker: search, filters, rooms, live colours and the Picked tray">
+  <img src="docs/images/v2-teams.png" width="49%" alt="Teams: your teams in order with their settings, and a logo grid to add more">
+</p>
+<p>
+  <img src="docs/images/v2-setup.png" width="62%" alt="First-run setup: how you watch, with a picture of the TV delay">
+  <img src="docs/images/v2-phone.png" width="21%" alt="The Game page on a phone">
+</p>
 
-### Docker (recommended)
+## Try it without any lights
 
-```sh
-git clone https://github.com/roundmango/gamedaylights && cd gamedaylights
-docker compose up -d
-```
+Run it (below) and open `http://localhost:8080/?demo`. Demo mode shows the whole interface with a made-up
+house and a live game. Nothing it does reaches a light.
 
-Or without cloning:
+## Install
 
-```sh
-docker run -d --name gamedaylights --network host -v "$PWD/data:/data" --restart unless-stopped \
-  ghcr.io/roundmango/gamedaylights:latest
-```
+### Home Assistant add-on
 
-Host networking is needed so the app can find your lights and stream to them.
-
-### Home Assistant
+Add-ons need Home Assistant OS (or a Supervised install). Home Assistant in Docker has no add-on store:
+run GamedayLights with Python instead (below) and connect it with a token.
 
 1. Go to **Settings → Add-ons → Add-on store → ⋮ → Repositories**.
-2. Add `https://github.com/roundmango/gamedaylights`.
-3. Install **GamedayLights**.
+2. Add `https://github.com/benm27ai/gamedaylights-2.0`. To try a branch before it's merged, add
+   `#` and the branch name to the end, for example
+   `https://github.com/benm27ai/gamedaylights-2.0#claude/vibrant-turing-fm1zq2`.
+3. Install **GamedayLights** and open **Game-day lights** in the sidebar.
 
-It shows up in the sidebar. On your phone, open `http://homeassistant.local:8471`.
+Inside the add-on, Home Assistant is connected already. On your phone, open
+`http://homeassistant.local:8471`.
 
-### Windows / Mac
-
-1. Download the app from the [latest release](https://github.com/roundmango/gamedaylights/releases/latest).
-2. Run it. It sits in the system tray / menu bar; choose **Open GamedayLights**.
-
-The builds aren't code-signed yet, so the first launch needs one extra step:
-- **Mac:** System Settings → Privacy & Security → **Open Anyway**.
-- **Windows:** in the SmartScreen warning, **More info → Run anyway**.
-
-Allow local network access when asked; it's needed to find your lights.
+The add-on installs the image CI publishes to `ghcr.io/benm27ai/gamedaylights-2.0` when a version is
+tagged (`vX.Y.Z`, matching `version` in `homeassistant/gamedaylights/config.yaml`).
 
 ### Python 3.9+
 
@@ -113,54 +90,57 @@ Allow local network access when asked; it's needed to find your lights.
 python3 -m gamedaylights
 ```
 
-Then open `http://<that machine>:8080` on your phone and follow setup.
+Then open `http://<that machine>:8080` and follow the setup. Outside the add-on, connect Home Assistant
+with its address and a long-lived access token (your Home Assistant profile → Security).
 
-<p>
-  <img src="docs/images/setup-lights.png" width="200" alt="Lights">
-  <img src="docs/images/setup-teams.png" width="200" alt="Teams">
-  <img src="docs/images/setup-delay.png" width="200" alt="TV delay">
-  <img src="docs/images/game-page.png" width="200" alt="Game page">
-</p>
+### Setup
 
-1. **Lights:** add what the scan finds, or type an IP.
-   - Pair a Hue bridge with its button, or a Nanoleaf by holding its power button.
-   - Choose which Hue, Govee and Home Assistant lights show team colours and which just flash on scores.
-   - Home Assistant: in the add-on it's found and works without setup; elsewhere, paste a long-lived
-     access token.
-2. **Teams:** pick teams from any mix of leagues. Order sets priority when two play at once. Under each
-   team: whole game or wins only, full or 10-second win, which lights, and how you watch that team.
-3. **How you watch:** antenna, cable, live TV app or streaming sets a starting delay. Fine-tune it with a
+1. **Home Assistant:** found by itself in the add-on; elsewhere, its address and a token.
+2. **Lights:** tick the lights that join in, and pick team colours or flash on scores for each.
+3. **Teams:** any mix of leagues. The order sets priority when two play at once.
+4. **Your TV:** antenna, cable, a live TV app or streaming sets a starting delay. Fine-tune it with a
    couple of taps during your first game (**Snap!**, **Puck drop!**, **Basket!**, **Pitch!** or
    **Kick-off!**).
 
 ### Commands
 
 ```sh
-python3 -m gamedaylights            # run (web page on $PORT, default 8080)
-python3 -m gamedaylights discover   # list lights found on the network
+python3 -m gamedaylights               # run (web page on $PORT, default 8080)
+python3 -m gamedaylights discover      # list Twinkly lights, Home Assistant and Sonos found on the network
 python3 -m gamedaylights test nfl:td   # play one effect on your lights (also nhl:goal, nba:run, mlb:hr, eng.1:goal ...)
-python3 -m gamedaylights tray       # tray / menu-bar app (needs: pip install pystray pillow)
 ```
 
-Settings are stored in `./data` (or `$GAMEDAYLIGHTS_DATA`), including your Hue and Nanoleaf keys, so keep
-that folder private. The tray app uses your user app-data folder instead. The web page has no login: run it on your home network only.
+Settings are stored in `./data` (or `$GAMEDAYLIGHTS_DATA`), including a Home Assistant token if you
+gave one, so keep that folder private. The web page has no login: run it on your home network only.
 
-## Contributing
+## The interface
 
-Ideas, bug reports and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
-Especially welcome:
-- more leagues and competitions;
-- more light types (LIFX, Govee segment control);
-- reports from real games in the newer leagues (see [limits](docs/how-it-works.md#limits-and-honesty));
-- hand-tuned team colours.
+Plain HTML, CSS and JavaScript modules in [`gamedaylights/web`](gamedaylights/web), with no build step
+and no dependencies, like the Python side. Its `h()` helper has the same signature as
+[Limelight](https://github.com/benm27ai/limelight)'s, so views can move between the two apps; the
+celebrations timeline follows Limelight's.
+
+- `styles/tokens.css`: colours, type, spacing and motion. The accent follows the team that's playing,
+  worked out in OKLCH so it stays readable on dark backgrounds.
+- `app/views/`: one file per page (Game, Lights, Celebrations, House rules, Teams, Settings, Setup).
+- `app/shows.js`: the browser's copy of `gamedaylights/shows.py`, for the timeline's preview.
+- `app/floorplan.js`: the light map, used to arrange it, to pick a moment's lights and as the preview.
+  Its glow comes from Limelight's room preview.
+- `app/mock.js`: the made-up house and game behind `?demo`.
+
+## What's next
+
+From [SPEC.md](SPEC.md), in order: your own light roles with a lane each on the timeline, sounds on the
+timeline, and a kitchen-tablet card for Home Assistant.
 
 ## Disclaimer
 
 Scores come from ESPN's public but **unofficial, undocumented** API. It can change or stop working
-without notice. This project isn't affiliated with or endorsed by ESPN, any league or team, Twinkly,
-WLED, Nanoleaf, Govee or Signify (Philips Hue). Team names and logos belong to their owners; logos are loaded from ESPN
+without notice. This project isn't affiliated with or endorsed by ESPN, any league or team, Home
+Assistant, or any light maker. Team names and logos belong to their owners; logos are loaded from ESPN
 at runtime and aren't included in this repository.
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE). The fonts in `gamedaylights/web/fonts` are under the SIL Open Font License (see the
+`OFL-*.txt` files beside them).

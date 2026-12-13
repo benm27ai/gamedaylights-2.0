@@ -1,12 +1,8 @@
 """Find lights on the local network (stdlib only).
 
   Twinkly  UDP broadcast "discover" on port 5555
-  WLED     mDNS _wled._tcp
-  Hue      mDNS _hue._tcp, plus the discovery.meethue.com cloud lookup
-  Nanoleaf mDNS _nanoleafapi._tcp
-  Hue Sync Box  mDNS _huesync._tcp
   Home Assistant  mDNS _home-assistant._tcp (or, inside the add-on, the one we run in)
-  Govee    LAN API multicast scan (needs "LAN Control" on in the Govee app)
+  Sonos    SSDP (speakers for the game-day sounds)
 
 Broadcast and multicast only reach the local network segment: in Docker this needs host networking.
 Anything not found can be added by IP in the setup wizard.
@@ -151,35 +147,6 @@ def mdns(service, timeout=2.0):
 
 
 # ---- per type ----
-def wled(timeout=2.0):
-    return [{"type": "wled", "host": d["ip"], "name": d["name"]} for d in mdns("_wled._tcp.local", timeout)]
-
-
-def nanoleaf(timeout=2.0):
-    return [{"type": "nanoleaf", "host": d["ip"], "name": d["name"]} for d in mdns("_nanoleafapi._tcp.local", timeout)]
-
-
-def syncbox(timeout=2.0):
-    return [{"type": "syncbox", "host": d["ip"], "name": d["name"]} for d in mdns("_huesync._tcp.local", timeout)]
-
-
-def govee(timeout=2.0):
-    from .drivers.govee import discover
-    return discover(timeout)
-
-
-def hue(timeout=2.0):
-    found = {d["ip"]: {"type": "hue", "host": d["ip"], "name": d["name"]} for d in mdns("_hue._tcp.local", timeout)}
-    try:   # Philips' cloud lookup: works when multicast doesn't (rate limited; fine for a wizard)
-        for b in http_json("https://discovery.meethue.com/", timeout=4) or []:
-            ip = b.get("internalipaddress")
-            if ip and ip not in found:
-                found[ip] = {"type": "hue", "host": ip, "name": "Hue bridge"}
-    except Exception as e:
-        log("hue cloud discovery:", e)
-    return list(found.values())
-
-
 def homeassistant(timeout=2.0):
     from .drivers.homeassistant import discover
     return discover(timeout)
@@ -193,8 +160,8 @@ def sonos(timeout=2.0):
 def all_devices(timeout=2.5):
     """Everything we can find, probed for details (name, LED count). Runs the scans in parallel."""
     from .drivers import PROBES
-    with concurrent.futures.ThreadPoolExecutor(8) as ex:
-        scans = [ex.submit(f, timeout) for f in (twinkly, wled, hue, nanoleaf, govee, homeassistant, sonos, syncbox)]
+    with concurrent.futures.ThreadPoolExecutor(4) as ex:
+        scans = [ex.submit(f, timeout) for f in (twinkly, homeassistant, sonos)]
         found = []
         for s in scans:
             try:
@@ -212,7 +179,7 @@ def _probe(probes, d):
         return dict(d, error=str(e))
 
 
-def probe_host(host, types=("twinkly", "wled", "hue", "nanoleaf", "govee", "homeassistant", "sonos", "syncbox")):
+def probe_host(host, types=("twinkly", "homeassistant", "sonos")):
     """What is at this IP? For devices added by hand."""
     from .drivers import PROBES
     name = urllib.parse.urlsplit(host if "//" in host else "//" + host).hostname or host   # URL / host:port

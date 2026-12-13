@@ -1,0 +1,107 @@
+{
+  "_": "Built-in celebrations. Times in seconds. Colours: primary / secondary (the team's) / white / #rrggbb. See gamedaylights/shows.py.",
+  "shows": [
+    {
+      "id": "swell", "name": "Swell", "about": "Lights crossfade to the second colour, trade colours slowly, then breathe back.",
+      "length": 13, "end": "team",
+      "lanes": {
+        "team": [
+          {"start": 0, "dur": 1.4, "fx": "glow", "c1": "secondary", "b1": 1, "ease": 0.8},
+          {"start": 1.4, "dur": 7.6, "fx": "dance", "c1": "secondary", "c2": "primary", "b1": 1, "rate": 1.6},
+          {"start": 9, "dur": 4, "fx": "breathe", "c1": "secondary", "c2": "primary", "b1": 1, "b2": 0.55, "rate": 2.4}
+        ],
+        "flash": [
+          {"start": 0, "dur": 6, "fx": "breathe", "c1": "secondary", "c2": "secondary", "b1": 1, "b2": 0.45, "rate": 2}
+        ]
+      }
+    },
+    {
+      "id": "glow", "name": "Glow", "about": "One warm swell into the second colour and back.",
+      "length": 6, "end": "team",
+      "lanes": {
+        "team": [
+          {"start": 0, "dur": 3, "fx": "glow", "c1": "secondary", "b1": 1, "ease": 0.8},
+          {"start": 3, "dur": 3, "fx": "fade", "c1": "secondary", "c2": "primary", "b1": 1, "b2": 0.8, "ease": 0}
+        ],
+        "flash": [
+          {"start": 0, "dur": 4, "fx": "breathe", "c1": "secondary", "c2": "secondary", "b1": 1, "b2": 0.5, "rate": 2}
+        ]
+      }
+    },
+    {
+      "id": "nod", "name": "Nod", "about": "A quick, quiet brighten. For the small stuff.",
+      "length": 3, "end": "team",
+      "lanes": {
+        "team": [
+          {"start": 0, "dur": 1.8, "fx": "glow", "c1": "secondary", "b1": 1, "ease": 0.6}
+        ],
+        "flash": []
+      }
+    },
+    {
+      "id": "sunrise", "name": "Sunrise", "about": "The room dips, then the team colours rise up and start to move.",
+      "length": 9, "end": "team",
+      "lanes": {
+        "team": [
+          {"start": 0, "dur": 1.5, "fx": "dark", "ease": 1},
+          {"start": 1.5, "dur": 4, "fx": "fade", "c1": "primary", "c2": "primary", "b1": 0.05, "b2": 1, "ease": 0},
+          {"start": 5.5, "dur": 3.5, "fx": "dance", "c1": "primary", "c2": "secondary", "b1": 1, "rate": 1.8}
+        ],
+        "flash": []
+      }
+    },
+    {
+      "id": "victory", "name": "Victory", "about": "A slow, rolling party in the team colours. Repeats for as long as the win show lasts.",
+      "length": 16, "end": "team", "loop": true,
+      "lanes": {
+        "team": [
+          {"start": 0, "dur": 8, "fx": "dance", "c1": "secondary", "c2": "primary", "b1": 1, "rate": 2},
+          {"start": 8, "dur": 5, "fx": "breathe", "c1": "secondary", "c2": "primary", "b1": 1, "b2": 0.5, "rate": 2.6},
+          {"start": 13, "dur": 3, "fx": "fade", "c1": "secondary", "c2": "primary", "b1": 1, "b2": 1, "ease": 0.8}
+        ],
+        "flash": [
+          {"start": 0, "dur": 6, "fx": "glow", "c1": "secondary", "b1": 1, "ease": 1}
+        ]
+      }
+    },
+    {
+      "id": "fadeout", "name": "Fade out", "about": "The lights sink slowly and stay low.",
+      "length": 8, "end": "hold",
+      "lanes": {
+        "team": [
+          {"start": 0, "dur": 8, "fx": "fade", "c1": "primary", "c2": "primary", "b1": 0.8, "b2": 0.15, "ease": 0.5}
+        ],
+        "flash": []
+      }
+    },
+    {
+      "id": "flagwave", "name": "Flag wave", "about": "The flag colour washes in and sways a few times.",
+      "length": 5, "end": "team",
+      "lanes": {
+        "team": [
+          {"start": 0, "dur": 1, "fx": "glow", "c1": "secondary", "b1": 1, "ease": 0.5},
+          {"start": 1, "dur": 3.4, "fx": "breathe", "c1": "secondary", "c2": "secondary", "b1": 1, "b2": 0.45, "rate": 1.6}
+        ],
+        "flash": []
+      }
+    },
+    {
+      "id": "classic", "name": "Classic", "about": "The original flashing style, slowed to a comfortable pace.",
+      "length": 12, "end": "team",
+      "lanes": {
+        "team": [
+          {"start": 0, "dur": 4, "fx": "flash", "c1": "secondary", "c2": "primary", "b1": 1, "b2": 1, "rate": 0.8},
+          {"start": 4, "dur": 8, "fx": "breathe", "c1": "secondary", "c2": "primary", "b1": 1, "b2": 0.45, "rate": 2}
+        ],
+        "flash": [
+          {"start": 0, "dur": 3.2, "fx": "flash", "c1": "secondary", "c2": "secondary", "b1": 1, "b2": 0.2, "rate": 0.8}
+        ]
+      }
+    },
+    {
+      "id": "none", "name": "Nothing", "about": "Lights stay as they are.",
+      "length": 0, "end": "team",
+      "lanes": {"team": [], "flash": []}
+    }
+  ]
+}

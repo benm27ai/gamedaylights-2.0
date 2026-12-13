@@ -3,12 +3,11 @@
 Both live in the data directory, outside the repo: $GAMEDAYLIGHTS_DATA, else ./data.
   config.json  devices, teams, TV delay, theme ... (written by the setup wizard and the phone page)
   state.json   learned feed lag, light states saved before a game, muted game ...
-Files are written owner-only because config.json holds the Hue app key.
+Files are written owner-only because config.json can hold a Home Assistant access token.
 """
 import copy
 import json
 import os
-import sys
 import threading
 from pathlib import Path
 
@@ -27,10 +26,8 @@ DEFAULT_CONFIG = {
     "devices": [],          # see drivers/__init__.py for each type's fields
     "teams": [],            # "league:ABBR", priority order (first wins when two play at once)
     "celebrate_opp": True,  # opponent scores get the same effects in their colours
-    "theme_hue": False,
-    "viz": "glow",
-    "viz_album": True,
-    "music_hue": "off",     # Hue lights with the music: "off", "team", "all" (team + flash lights that are on)      # AirPlay music: colours from the album cover      # music visualizer style: effects.VISUALIZERS     # Hue team lights take the theme's colours between games
+    "viz": "glow",          # music visualizer style: effects.VISUALIZERS
+    "viz_album": True,      # AirPlay music: colours from the album cover
     "flags": False,         # football: a yellow flag effect for penalties, red for coach's challenges
     "sound": {
         "on": False,        # off until you turn it on in Settings › Sounds
@@ -43,6 +40,11 @@ DEFAULT_CONFIG = {
     "delay_preset": None,
     "delay": {"default": 40.0},   # per team ("nfl:CIN": 8.0) or league ("nhl": 41.0) once set, else default
     "team_settings": {},    # team key -> overrides of TEAM_DEFAULTS
+    "celebrations": {},     # moment ("football:td", "opp", "win" ...) -> show id; missing = shows.default_for
+    "shows": [],            # celebrations you made in the timeline editor (see shows.py)
+    "left_out": {},         # moment -> lights (entity / device ids) that sit it out; missing = every light joins in
+    "map": {"rooms": {}, "pins": {}},   # the light map: rooms and lights on a floor plan (see lightmap.py)
+    "rules": {"bed": {"ids": [], "need": "all"}, "vacation": None, "limelight": True, "quiet": {}},   # house rules (rules.py)
     "theme": None,          # None | "shuffle" | a theme id
     "shuffle_minutes": 5,
 }
@@ -63,23 +65,9 @@ DEFAULT_STATE = {
 }
 
 
-APP_MODE = False   # set by the tray app: keep data in the user's app-data folder, not ./data
-
-
-def app_data_dir():
-    """Per-user app data folder (desktop builds)."""
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "GamedayLights"
-    if sys.platform == "win32":
-        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "GamedayLights"
-    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "gamedaylights"
-
-
 def data_dir():
     if os.environ.get("GAMEDAYLIGHTS_DATA"):
         return Path(os.environ["GAMEDAYLIGHTS_DATA"])
-    if APP_MODE or getattr(sys, "frozen", False):
-        return app_data_dir()
     return Path.cwd() / "data"
 
 

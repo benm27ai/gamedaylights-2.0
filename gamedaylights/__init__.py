@@ -1,2 +1,2 @@
-"""gamedaylights: smart lights that react to live sports scores."""
-__version__ = "0.6.0"
+"""GamedayLights: your Home Assistant lights react to live sports scores, timed to your TV."""
+__version__ = "2.0.0-alpha.4"

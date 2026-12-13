@@ -29,14 +29,11 @@ Pick one under **Between games › With music** on the game page:
 - **Rainbow swirl:** a rainbow (or the album's colours) spinning faster with louder music.
 - **Your look, dancing:** the theme you picked, its brightness following the music.
 
-The smooth styles suit a room you're sitting in; the others are for a party. Addressable lights (Twinkly,
-WLED, Nanoleaf, the on-screen preview) show the styles.
+The smooth styles suit a room you're sitting in; the others are for a party. Twinkly lights and the
+on-screen preview show the styles.
 
-**Hue lights join in:** choose **Team lights** or **Team + flash lights (ones that are on)**. Hue can't
-change 20 times a second the way the tree can, so they do the smooth version: about once a second they fade
-to the music's colours, brighter with louder music, the colours slowly moving round. Lamps that are off
-stay off, and everything goes back to how it was when the music stops. The Hue bridge's brightness slider
-(Settings › Lights) caps how bright they get.
+**Home Assistant lights** stay as they are during the music: they can't change 20 times a second the way
+the tree can. (Version 0.6's Hue lights joining in went with the direct Hue driver in 2.0.)
 
 ## AirPlay
 
@@ -45,16 +42,43 @@ phone as another speaker, called **Tree**. Play to it *together with* your real 
 AirPlay menu): AirPlay keeps every speaker in a group in step, so the lights follow what you hear. The
 receiver plays nothing itself; it hands the audio and the track info (title, artist, cover) to GamedayLights.
 
-### With this repository's compose file
+### With Docker Compose
+
+Next to GamedayLights' own folder (this repository), save this as `compose.yaml`:
+
+```yaml
+services:
+  gamedaylights:
+    build: .
+    container_name: gamedaylights
+    network_mode: host   # to find Twinkly lights and stream to them
+    environment:
+      - PORT=8080
+      - AIRPLAY_PIPE=/data/airplay/audio
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+
+  shairport-sync:
+    image: mikebrady/shairport-sync:latest
+    container_name: shairport-sync
+    network_mode: host   # AirPlay needs mDNS, its timing ports (UDP 319-320) and port 7000
+    volumes:
+      - ./airplay/shairport-sync.conf:/etc/shairport-sync.conf:ro
+      - ./data/airplay:/pipe
+    restart: unless-stopped
+```
+
+Then:
 
 ```sh
 mkdir -p data/airplay
 mkfifo data/airplay/audio data/airplay/metadata
-docker compose --profile airplay up -d
+docker compose up -d
 ```
 
 That starts the receiver with [airplay/shairport-sync.conf](../airplay/shairport-sync.conf) (rename the
-speaker there) next to GamedayLights, which is already set up to read `data/airplay/audio`.
+speaker there) next to GamedayLights, which reads `data/airplay/audio`.
 
 ### Your own setup
 
@@ -82,7 +106,7 @@ shairport-sync versions default to 32-bit, 48 kHz (the visualizer then looks lik
 
 ### Album colours
 
-With **Colours from the album cover** on, the visualizer (and Hue lights that join in) uses each song's
+With **Colours from the album cover** on, the visualizer uses each song's
 cover: its most striking colours, made vivid enough for LEDs. A cover with just one or two colours gets
 shades of them rather than the same colour repeated. Reading the cover needs the Pillow library, which the
 Docker image includes; without it the usual colours are used.

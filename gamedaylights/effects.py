@@ -403,8 +403,8 @@ THEMES = {"x_candy": "Candy cane", "x_warm": "Warm white", "x_vintage": "Vintage
           "x_rudolph": "Rudolph", "x_snowglobe": "Snow globe", "x_tinsel": "Tinsel", "x_holly": "Holly",
           "x_chase": "Theatre marquee", "x_bubbles": "Bubble lights", "x_silentnight": "Silent night",
           "x_spotlight": "Searchlight"}
-# The same themes on Hue lights (team-colour lights, when "Hue lights match the theme" is on): five colours
-# along a gradient light (single-colour bulbs take one each, in turn), a gradient mode, and a Hue effect.
+# Five representative colours per theme (plus a gradient mode and an effect name, from the original Hue
+# support). Kept for Home Assistant lights joining the themes later.
 W, WW, ICE, GOLD, RED, GRN = (255, 255, 255), (255, 170, 80), (150, 200, 255), (255, 180, 40), (255, 0, 0), (0, 160, 40)
 THEME_HUE = {
     "x_candy": ([RED, W, RED, W, RED], "random_pixelated", None),

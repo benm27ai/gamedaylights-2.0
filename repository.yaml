@@ -1,5 +1,5 @@
-# Home Assistant add-on repository: add https://github.com/roundmango/gamedaylights in
+# Home Assistant add-on repository: add https://github.com/benm27ai/gamedaylights-2.0 in
 # Settings > Add-ons > Add-on store > ⋮ > Repositories.
-name: GamedayLights
-url: https://github.com/roundmango/gamedaylights
-maintainer: roundmango
+name: GamedayLights 2.0
+url: https://github.com/benm27ai/gamedaylights-2.0
+maintainer: benm27ai
