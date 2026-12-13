@@ -4,9 +4,11 @@ Inside the Home Assistant add-on it needs no setup: the Supervisor hands the add
 (SUPERVISOR_TOKEN, enabled by `homeassistant_api: true` in the add-on config). Anywhere else it needs the
 Home Assistant URL and a long-lived access token (your profile page in Home Assistant, at the bottom).
 
-Like Hue, each light gets a role:
-  team   team colours while the game is on, flashes on scores
-  flash  left alone, except a quick flash in team colours on scores (only if it is on at the time)
+Each picked light gets a role:
+  team   team colours while the game is on, flashes on scores (colour lights only)
+  flash  left alone, except a quick flash on scores, only if it is on at the time: team colours on a colour
+         light, a bright-dim pulse on a white one, off-and-on on a plain on/off one. A switch (a goal lamp
+         on a smart plug, say) blinks whether it was on or not, then goes back to how it was.
 Speakers: any media_player picked in "speakers" plays the game-day sounds (Sonos, Google Cast, HomePod via
 AirPlay, Echo via Alexa Media ...). Ones that support announcements play it over what's on, which dips
 and comes back; the rest stop, play the sound and don't resume.
@@ -20,6 +22,7 @@ import threading
 import time
 import urllib.request
 
+from .. import colors
 from ..util import USER_AGENT, http_json, log
 from .base import SceneDriver
 
@@ -73,6 +76,10 @@ class API:
     def lights(self):
         return {s["entity_id"]: s for s in self.get("states") if s["entity_id"].startswith("light.")}
 
+    def switchables(self):
+        """Lights and switches: what the flash role can use."""
+        return {s["entity_id"]: s for s in self.get("states") if s["entity_id"].startswith(("light.", "switch."))}
+
     def players(self):
         return {s["entity_id"]: s for s in self.get("states") if s["entity_id"].startswith("media_player.")}
 
@@ -115,6 +122,7 @@ class HomeAssistant(SceneDriver):
         roles = cfg.get("lights") or {}
         self.team_ids = [i for i, r in roles.items() if r == "team"]
         self.flash_ids = [i for i, r in roles.items() if r == "flash"]
+        self.kinds = {}            # flash entity -> kind(): how it can flash
         self.gen, self.flashing, self.home = 0, False, None
         self.speaker_ids = list(cfg.get("speakers") or [])
         self.announce = set()      # speakers that play over what's on
@@ -147,10 +155,11 @@ class HomeAssistant(SceneDriver):
             self.ok, self.error = False, "no access token"
             return
         try:
-            lights = self.api.lights()
+            lights = self.api.switchables()
             missing = [i for i in self.team_ids + self.flash_ids if i not in lights]
-            self.team_ids = [i for i in self.team_ids if i in lights and can_color(lights[i])]
-            self.flash_ids = [i for i in self.flash_ids if i in lights and can_color(lights[i])]
+            self.team_ids = [i for i in self.team_ids if i in lights and kind(lights[i]) == "color"]
+            self.flash_ids = [i for i in self.flash_ids if i in lights]
+            self.kinds = {i: kind(lights[i]) for i in self.flash_ids}
             if self.speaker_ids:
                 players = self.api.players()
                 missing += [i for i in self.speaker_ids if i not in players]
@@ -248,18 +257,30 @@ class HomeAssistant(SceneDriver):
             self.team(self.home, transition=1.5)   # blend back, don't jump
 
     def _flash(self, times, palette):
-        """'Flash on scores' lights that are on: a quick flash in team colours, then straight back."""
+        """'Flash on scores': a quick flash (see the module notes for each kind of light), then straight back."""
         self.flashing = True
         try:
-            lights = self.api.lights()
-            before = {i: snapshot(lights[i]) for i in self.flash_ids if i in lights and lights[i]["state"] == "on"}
+            now = self.api.switchables()
+            before = {i: snapshot(now[i]) for i in self.flash_ids
+                      if i in now and (now[i]["state"] == "on" or i.startswith("switch."))}
             if not before:
                 return
             b, a = palette["hue"]
+            by = lambda k: [i for i in before if self.kinds.get(i) == k]
+            colour, white, plain = by("color"), by("white"), by("onoff")
             for k in range(max(2, times // 2)):
-                self.on(list(before), a if k % 2 == 0 else b)
+                if colour:
+                    self.on(colour, a if k % 2 == 0 else b)
+                if white:
+                    self._call("turn_on", {"entity_id": white, "brightness": 255 if k % 2 == 0 else 50, "transition": 0})
+                for i in plain:   # opposite of how it was, then back, and so on
+                    on = (not before[i]["on"]) if k % 2 == 0 else before[i]["on"]
+                    self._call("turn_on" if on else "turn_off", {"entity_id": i}, domain=i.split(".", 1)[0])
                 time.sleep(STEP)
             for i, s in before.items():
+                if i.startswith("switch."):
+                    self._call("turn_on" if s["on"] else "turn_off", {"entity_id": i}, domain="switch")
+                    continue
                 for service, body in restore_calls(i, s):
                     self.api.call(service, dict(body, transition=0.5))
         except Exception as e:
@@ -267,31 +288,125 @@ class HomeAssistant(SceneDriver):
         finally:
             self.flashing = False
 
+    def _call(self, service, body, domain="light"):
+        try:
+            self.api.call(service, body, domain=domain)
+        except Exception as e:
+            log("home assistant error:", e)
+
     def status(self):
         return dict(super().status(), team_lights=len(self.team_ids), flash_lights=len(self.flash_ids))
 
 
-# ---- setup wizard helpers ----
+# ---- the light picker ----
 AREAS_TPL = "{% for s in states.light %}{{ s.entity_id }}\t{{ area_name(s.entity_id) or '' }}\n{% endfor %}"
+
+# Everything the picker needs from Home Assistant's registries, in one template call (the REST API has no
+# registry endpoints). Needs Home Assistant 2024.4+ (floors and labels); older ones fall back to AREAS_TPL.
+CATALOG_TPL = """{%- set ns = namespace(e=[], f=[], a=[], l=[]) -%}
+{%- for s in (states.light | list) + (states.switch | list) -%}
+{%- set i = s.entity_id -%}{%- set ce = config_entry_id(i) -%}
+{%- set ns.e = ns.e + [[i, area_id(i), labels(i), config_entry_attr(ce, 'domain') if ce else none,
+  device_attr(i, 'manufacturer'), device_attr(i, 'model')]] -%}
+{%- endfor -%}
+{%- for f in floors() -%}{%- set ns.f = ns.f + [[f, floor_name(f)]] -%}{%- endfor -%}
+{%- for a in areas() -%}{%- set ns.a = ns.a + [[a, area_name(a), floor_id(a)]] -%}{%- endfor -%}
+{%- for x in labels() -%}{%- set ns.l = ns.l + [[x, label_name(x)]] -%}{%- endfor -%}
+{{ {"e": ns.e, "f": ns.f, "a": ns.a, "l": ns.l} | to_json }}"""
+
+
+def kind(st):
+    """What a light can do: "color", "white" (dimmable or tunable white) or "onoff" (also every switch)."""
+    if st.get("entity_id", "").startswith("switch."):
+        return "onoff"
+    modes = set((st.get("attributes") or {}).get("supported_color_modes") or [])
+    if modes & COLOR_MODES:
+        return "color"
+    if modes & {"color_temp", "white", "brightness"}:
+        return "white"
+    return "onoff"
+
+
+def is_group(st):
+    """Light groups, old-style groups and Hue rooms/zones: driving them and their bulbs would double up."""
+    a = st.get("attributes") or {}
+    return bool(a.get("entity_id")) or bool(a.get("is_hue_group"))
+
+
+def live(st):
+    """What a light shows right now, for the picker's swatches: on, colour (css), brightness 0..1."""
+    a = st.get("attributes") or {}
+    on = st.get("state") == "on"
+    rgb = None
+    if on:
+        if a.get("rgb_color"):
+            rgb = tuple(a["rgb_color"][:3])
+        elif a.get("hs_color"):
+            rgb = colors.hs_to_rgb(*a["hs_color"][:2])
+        elif a.get("color_temp_kelvin"):
+            rgb = colors.kelvin_to_rgb(a["color_temp_kelvin"])
+        else:
+            rgb = colors.kelvin_to_rgb(2700)
+    bri = a.get("brightness")
+    return {"on": on, "available": st.get("state") not in ("unavailable", "unknown"),
+            "rgb": "#%02x%02x%02x" % tuple(int(v) for v in rgb) if rgb else None,
+            "bri": round(bri / 255, 2) if on and bri is not None else (1.0 if on else 0.0)}
+
+
+def catalog(host, token):
+    """Every light and switch with its place in the house, for the light picker:
+    {"entities": [...], "floors": [...], "areas": [...], "labels": [...], "rich": bool}.
+    rich is False on Home Assistants too old for floors and labels: entities then carry their area only."""
+    api = API(host, token)
+    states = [s for s in api.get("states") if s["entity_id"].startswith(("light.", "switch."))]
+    reg, rich = {}, True
+    floors, areas, labels = [], [], []
+    try:
+        j = json.loads(api.template(CATALOG_TPL))
+        reg = {row[0]: row for row in j["e"]}
+        floors = [{"id": f, "name": n} for f, n in j["f"]]
+        areas = [{"id": a, "name": n, "floor": f} for a, n, f in j["a"]]
+        labels = [{"id": x, "name": n} for x, n in j["l"]]
+    except Exception as e:
+        rich = False
+        log("home assistant: registry details unavailable, areas only:", e)
+        try:
+            names = {}
+            for line in api.template(AREAS_TPL).splitlines():
+                if "\t" in line:
+                    i, area = line.split("\t", 1)
+                    if area.strip():
+                        names[i.strip()] = area.strip()
+            ids = {n: "area:" + n.lower() for n in set(names.values())}
+            areas = [{"id": ids[n], "name": n, "floor": None} for n in sorted(ids)]
+            reg = {i: [i, ids[n], [], None, None, None] for i, n in names.items()}
+        except Exception as e2:   # areas are only a nicety
+            log("home assistant areas:", e2)
+    out = []
+    for s in states:
+        i, a = s["entity_id"], s.get("attributes") or {}
+        _, area, labs, integration, maker, model = reg.get(i) or [i, None, [], None, None, None]
+        out.append(dict({"id": i, "name": a.get("friendly_name") or i, "domain": i.split(".", 1)[0],
+                         "kind": kind(s), "group": is_group(s) or integration == "group",
+                         "area": area, "labels": labs or [], "integration": integration,
+                         "manufacturer": maker, "model": model}, **live(s)))
+    out.sort(key=lambda l: l["name"].lower())
+    return {"entities": out, "floors": floors, "areas": areas, "labels": labels, "rich": rich}
+
+
+def live_states(host, token, ids=None):
+    """{entity: live(state)} for the picker's swatches, every few seconds."""
+    want = set(ids) if ids else None
+    return {s["entity_id"]: live(s) for s in API(host, token).get("states")
+            if s["entity_id"].startswith(("light.", "switch.")) and (want is None or s["entity_id"] in want)}
 
 
 def list_lights(host, token):
-    """Lights with their area, for the role picker."""
-    api = API(host, token)
-    lights = api.lights()
-    areas = {}
-    try:
-        for line in api.template(AREAS_TPL).splitlines():
-            if "\t" in line:
-                e, area = line.split("\t", 1)
-                areas[e.strip()] = area.strip()
-    except Exception as e:   # areas are only a nicety
-        log("home assistant areas:", e)
-    out = []
-    for i, s in lights.items():
-        a = s.get("attributes") or {}
-        out.append({"id": i, "name": a.get("friendly_name") or i, "room": areas.get(i, ""),
-                    "color": can_color(s), "group": bool(a.get("entity_id")), "on": s.get("state") == "on"})
+    """Lights with their area (the simple list, kept for scripts and older pages)."""
+    cat = catalog(host, token)
+    names = {a["id"]: a["name"] for a in cat["areas"]}
+    out = [{"id": e["id"], "name": e["name"], "room": names.get(e["area"], ""), "color": e["kind"] == "color",
+            "group": e["group"], "on": e["on"]} for e in cat["entities"] if e["domain"] == "light"]
     return sorted(out, key=lambda l: (l["room"] or "~", l["name"].lower()))
 
 
@@ -318,8 +433,15 @@ def list_speakers(host, token):
 
 
 def identify(host, token, entity):
-    """Blink a light so you can tell which one it is."""
-    API(host, token).call("turn_on", {"entity_id": entity, "flash": "short"})
+    """Blink a light so you can tell which one it is (a switch: off and on, or on and off, then back)."""
+    api = API(host, token)
+    if not entity.startswith("switch."):
+        api.call("turn_on", {"entity_id": entity, "flash": "short"})
+        return
+    was = api.get("states/" + entity).get("state") == "on"
+    for service in (("turn_off", "turn_on") if was else ("turn_on", "turn_off")):
+        api.call(service, {"entity_id": entity}, domain="switch")
+        time.sleep(0.8)
 
 
 def check_token(host, token):

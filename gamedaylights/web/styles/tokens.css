@@ -1,0 +1,107 @@
+/* GamedayLights design tokens.
+ *
+ * One type family (Archivo, a variable grotesque with a width axis) does all the work: condensed for
+ * scores and numbers, regular for UI, expanded for small uppercase labels. JetBrains Mono for entity ids
+ * and timecodes. Neutral graphite surfaces; the only strong colour on screen is the accent, which follows
+ * your team (set from JavaScript as --accent / --accent-ink / --team-a / --team-b).
+ */
+
+@font-face {
+  font-family: 'Archivo';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  src: url(../fonts/archivo-latin-wdth-normal.woff2) format('woff2-variations'), url(../fonts/archivo-latin-wdth-normal.woff2) format('woff2');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family: 'Archivo';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  src: url(../fonts/archivo-latin-ext-wdth-normal.woff2) format('woff2-variations'), url(../fonts/archivo-latin-ext-wdth-normal.woff2) format('woff2');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url(../fonts/jetbrains-mono-latin-wght-normal.woff2) format('woff2-variations'), url(../fonts/jetbrains-mono-latin-wght-normal.woff2) format('woff2');
+}
+
+:root {
+  color-scheme: dark;
+
+  /* surfaces: graphite, a hair cool */
+  --bg: #0a0b0d;
+  --bg-deep: #070809;
+  --surface: #111317;
+  --surface-2: #16191e;
+  --surface-3: #1c2026;
+  --surface-4: #242930;
+  --line: rgba(255, 255, 255, .065);
+  --line-2: rgba(255, 255, 255, .11);
+  --line-3: rgba(255, 255, 255, .18);
+  --highlight: inset 0 1px 0 rgba(255, 255, 255, .035);
+
+  /* text */
+  --text: #f1f2f4;
+  --text-2: #a9aeb8;
+  --text-3: #727884;
+  --text-4: #4d525b;
+
+  /* accent: your team's colour, lifted for a dark screen (app/color.js). Amber until there is a team. */
+  --accent: #f2b33d;
+  --accent-ink: #1b1305;         /* text on the accent */
+  --accent-soft: rgba(242, 179, 61, .14);
+  --accent-line: rgba(242, 179, 61, .42);
+  --team-a: #f2b33d;             /* your team, raw-ish (washes, bars) */
+  --team-b: #5b6472;             /* the other side */
+
+  /* signal */
+  --live: #ff4d4f;
+  --ok: #3ccf8e;
+  --ok-soft: rgba(60, 207, 142, .12);
+  --warn: #f5a524;
+  --warn-soft: rgba(245, 165, 36, .12);
+  --bad: #ff6b5e;
+  --bad-soft: rgba(255, 107, 94, .12);
+
+  /* type */
+  --font: 'Archivo', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --fs-xs: 11.5px;
+  --fs-sm: 13px;
+  --fs-md: 14.5px;
+  --fs-lg: 16px;
+  --fs-xl: 20px;
+  --fs-2xl: 28px;
+
+  /* shape and space */
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 22px;
+  --pad: 20px;
+  --gap: 16px;
+  --ctl-h: 40px;
+
+  /* motion */
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --t-fast: 120ms;
+  --t: 180ms;
+
+  --shadow-pop: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 18px 40px -12px rgba(0, 0, 0, .7), 0 2px 6px rgba(0, 0, 0, .4);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+}
+
+@media (max-width: 720px) {
+  :root { --pad: 16px; --gap: 12px; --fs-2xl: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --t-fast: 0ms; --t: 0ms; }
+}

@@ -117,6 +117,26 @@ def srgb_to_xy(rgb):
     return {"x": round(X / s, 4), "y": round(Y / s, 4)}
 
 
+def hs_to_rgb(h, s):
+    """Home Assistant hs_color (hue 0-360, saturation 0-100) to sRGB 0-255 at full brightness."""
+    r, g, b = colorsys.hsv_to_rgb((h % 360) / 360, max(0.0, min(1.0, s / 100)), 1.0)
+    return (round(r * 255), round(g * 255), round(b * 255))
+
+
+def kelvin_to_rgb(k):
+    """Approximate sRGB of a white light at this colour temperature (Tanner Helland's fit), 1000-40000 K."""
+    t = max(1000, min(40000, float(k))) / 100
+    if t <= 66:
+        r = 255
+        g = 99.4708025861 * math.log(t) - 161.1195681661
+        b = 0 if t <= 19 else 138.5177312231 * math.log(t - 10) - 305.0447927307
+    else:
+        r = 329.698727446 * (t - 60) ** -0.1332047592
+        g = 288.1221695283 * (t - 60) ** -0.0755148492
+        b = 255
+    return tuple(int(max(0, min(255, v))) for v in (r, g, b))
+
+
 def rgbw_to_css(c):
     r, g, b = rgbw_to_rgb(tuple(int(v) for v in c))
     return "#%02x%02x%02x" % (r, g, b)

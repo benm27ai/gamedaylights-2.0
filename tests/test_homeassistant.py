@@ -28,6 +28,7 @@ class FakeHA:
             "light.white": light("on", "color_temp", modes=("color_temp",), brightness=90, name="White only"),
         }
         self.calls = []
+        self.rich = True   # answers the catalog template (Home Assistant 2024.4+); False: too old, a 400
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -57,6 +58,8 @@ class FakeHA:
                 if self.path == "/api/states":
                     return self.send([dict(v, entity_id=k) for k, v in fake.lights.items()]
                                      + [{"entity_id": "sensor.t", "state": "1", "attributes": {}}])
+                if self.path.startswith("/api/states/"):
+                    return self.send(dict(fake.lights[self.path[12:]], entity_id=self.path[12:]))
                 self.send({}, 404)
 
             def do_POST(self):
@@ -64,6 +67,16 @@ class FakeHA:
                     return
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if self.path == "/api/template":
+                    if "floors()" in body["template"]:
+                        if not fake.rich:
+                            return self.send({"message": "UndefinedError: 'floors' is undefined"}, 400)
+                        return self.send(json.dumps({
+                            "e": [["light.lamp", "living_room", ["accent"], "hue", "Signify", "Hue go"],
+                                  ["light.strip", None, [], "wled", None, None],
+                                  ["switch.goal_lamp", "living_room", [], "tplink", "TP-Link", "HS103"]],
+                            "f": [["ground", "Ground floor"]],
+                            "a": [["living_room", "Living room", "ground"], ["bedroom", "Bedroom", None]],
+                            "l": [["accent", "Accent"]]}), raw=True)
                     return self.send("light.lamp\tLiving room\nlight.strip\t\n", raw=True)
                 service = self.path.rsplit("/", 1)[-1]
                 fake.calls.append((service, body))
@@ -147,9 +160,6 @@ class TestHomeAssistant(unittest.TestCase):
         d.release()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TestHomeAssistantSpeakers(unittest.TestCase):
     def setUp(self):
@@ -182,3 +192,76 @@ class TestHomeAssistantSpeakers(unittest.TestCase):
         self.assertEqual((over["entity_id"], over["extra"]["volume"]), (["media_player.living_room"], 0.5))
         self.assertEqual(plain["entity_id"], ["media_player.kitchen_nest"])
         self.assertEqual(plain["media_content_id"], "http://10.0.0.2:8080/sounds/horn.wav")
+
+
+class TestLightPicker(unittest.TestCase):
+    def setUp(self):
+        self.fake = FakeHA()
+        L = self.fake.lights
+        L["switch.goal_lamp"] = {"state": "off", "attributes": {"friendly_name": "Goal lamp"}}
+        L["light.downstairs"] = light("on", "hs", hs_color=[0, 100], brightness=255, name="Downstairs",
+                                      entity_id=["light.lamp", "light.bulb"])
+        L["light.dimmer"] = light("on", "brightness", modes=("brightness",), brightness=128, name="Dimmer")
+        L["light.plug"] = light("on", "onoff", modes=("onoff",), name="Plug lamp")
+        self.state = State(Path(tempfile.mkdtemp()) / "state.json")
+
+    def tearDown(self):
+        self.fake.srv.shutdown()
+
+    def test_catalog(self):
+        cat = ha.catalog(self.fake.host, TOKEN)
+        self.assertTrue(cat["rich"])
+        e = {x["id"]: x for x in cat["entities"]}
+        self.assertIn("switch.goal_lamp", e)
+        self.assertNotIn("sensor.t", e)
+        lamp = e["light.lamp"]
+        self.assertEqual((lamp["area"], lamp["labels"], lamp["integration"], lamp["manufacturer"]),
+                         ("living_room", ["accent"], "hue", "Signify"))
+        self.assertEqual((lamp["kind"], lamp["on"], lamp["bri"]), ("color", True, 0.78))
+        self.assertEqual(lamp["rgb"], "#ffa657")   # 2700 K
+        self.assertEqual(e["light.white"]["kind"], "white")
+        self.assertEqual(e["light.dimmer"]["kind"], "white")
+        self.assertEqual(e["light.plug"]["kind"], "onoff")
+        self.assertEqual(e["switch.goal_lamp"]["kind"], "onoff")
+        self.assertTrue(e["light.downstairs"]["group"])
+        self.assertFalse(e["light.lamp"]["group"])
+        self.assertEqual(e["light.downstairs"]["rgb"], "#ff0000")
+        self.assertIsNone(e["light.strip"]["rgb"])   # off
+        self.assertEqual(cat["floors"], [{"id": "ground", "name": "Ground floor"}])
+        self.assertEqual(cat["areas"][0], {"id": "living_room", "name": "Living room", "floor": "ground"})
+        self.assertEqual(cat["labels"], [{"id": "accent", "name": "Accent"}])
+        self.assertEqual(ha.live_states(self.fake.host, TOKEN, ["light.lamp"])["light.lamp"]["on"], True)
+
+    def test_catalog_on_an_older_home_assistant(self):
+        self.fake.rich = False
+        cat = ha.catalog(self.fake.host, TOKEN)
+        self.assertFalse(cat["rich"])
+        e = {x["id"]: x for x in cat["entities"]}
+        self.assertEqual(cat["areas"], [{"id": "area:living room", "name": "Living room", "floor": None}])
+        self.assertEqual(e["light.lamp"]["area"], "area:living room")
+        self.assertIsNone(e["light.bulb"]["area"])
+        self.assertEqual(ha.list_lights(self.fake.host, TOKEN)[0]["room"], "Living room")
+
+    def test_flash_white_plain_and_switch(self):
+        d = ha.HomeAssistant({"id": "h", "type": "homeassistant", "host": self.fake.host, "key": TOKEN,
+                              "lights": {"light.dimmer": "flash", "light.plug": "flash", "switch.goal_lamp": "flash",
+                                         "light.white": "team"}}, self.state)
+        d.start()
+        self.assertEqual(d.team_ids, [])   # a white light can't show team colours
+        self.assertEqual(d.kinds, {"light.dimmer": "white", "light.plug": "onoff", "switch.goal_lamp": "onoff"})
+        d._flash(4, {"hue": [(0, 34, 68), (105, 190, 40)]})
+        calls = self.fake.calls
+        self.assertIn(("turn_on", {"entity_id": "switch.goal_lamp"}), calls)   # off switch blinks on...
+        self.assertEqual(self.fake.lights["switch.goal_lamp"]["state"], "off")   # ...and ends as it was
+        self.assertIn(("turn_off", {"entity_id": "light.plug"}), calls)
+        self.assertEqual(self.fake.lights["light.plug"]["state"], "on")
+        self.assertIn(50, [b.get("brightness") for _, b in calls if b.get("entity_id") == ["light.dimmer"]])
+        self.assertEqual(self.fake.lights["light.dimmer"]["attributes"]["brightness"], 128)
+
+    def test_identify_a_switch(self):
+        ha.identify(self.fake.host, TOKEN, "switch.goal_lamp")
+        self.assertEqual([c[0] for c in self.fake.calls], ["turn_on", "turn_off"])
+
+
+if __name__ == "__main__":
+    unittest.main()

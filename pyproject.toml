@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "gamedaylights"
 dynamic = ["version"]
-description = "Smart lights that celebrate your team's scores, timed to your TV"
+description = "Home Assistant lights that celebrate your team's scores, timed to your TV"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.9"
@@ -19,7 +19,7 @@ gamedaylights = "gamedaylights.__main__:main"
 packages = ["gamedaylights", "gamedaylights.drivers", "gamedaylights.leagues"]
 
 [tool.setuptools.package-data]
-gamedaylights = ["web/*"]
+gamedaylights = ["web/*.*", "web/app/*.js", "web/app/views/*.js", "web/styles/*.css", "web/fonts/*"]
 
 [tool.setuptools.dynamic]
 version = {attr = "gamedaylights.__version__"}

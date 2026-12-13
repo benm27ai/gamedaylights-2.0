@@ -1,4 +1,4 @@
 # GamedayLights add-on
 
-Your lights (Twinkly, WLED, Philips Hue, Govee, Nanoleaf, or any light in Home Assistant) celebrate when your team scores, timed to
-your TV. See [DOCS.md](DOCS.md).
+Your Home Assistant lights celebrate when your team scores, timed to your TV. Twinkly lights can join in
+with pixel-by-pixel effects. See [DOCS.md](DOCS.md).

@@ -110,7 +110,7 @@ class League:
         return teams
 
     def teams(self):
-        """[{key, abbr, name, logo}] (cached). Also teaches colours.py the ESPN team colours."""
+        """[{key, abbr, name, short, logo, logo_dark (for dark backgrounds), color, alt}] (cached). Also teaches colours.py the ESPN team colours."""
         with self._lock:
             if self._teams is None:
                 d = http_json(self.url("teams", self.teams_query), timeout=15)
@@ -121,9 +121,13 @@ class League:
                 for t in raw:
                     key = self.key(t)
                     colors.learn(key, t.get("color"), t.get("alternateColor"))
+                    logos = t.get("logos") or [{}]
+                    dark = next((x for x in logos if "dark" in (x.get("rel") or [])), logos[0])
                     out.append({"key": key, "abbr": t.get("abbreviation", ""), "name": t["displayName"],
-                                "logo": (t.get("logos") or [{}])[0].get("href", ""), "id": str(t.get("id")),
-                                "color": "#" + (t.get("color") or "444444")})
+                                "short": t.get("shortDisplayName") or t.get("name") or t["displayName"],
+                                "logo": logos[0].get("href", ""), "logo_dark": dark.get("href", ""),
+                                "id": str(t.get("id")), "color": "#" + (t.get("color") or "444444"),
+                                "alt": "#" + (t.get("alternateColor") or "888888")})
                 self._teams = sorted(self.team_filter(out), key=lambda t: t["name"])
             return self._teams
 

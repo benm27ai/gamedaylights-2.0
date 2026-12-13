@@ -22,8 +22,8 @@ flowchart LR
     ESPN[(ESPN scoreboard<br/>+ play-by-play)] -->|poll every 3-10 s| Engine
     Phone[Phone web page] <-->|taps, settings, status| Server[Web server]
     Server <--> Engine[Game engine]
-    Engine -->|frames, 20 fps| Pixels[Twinkly / WLED / Nanoleaf / preview]
-    Engine -->|colour commands| Hue[Hue bridge / Govee]
+    Engine -->|frames, 20 fps| Pixels[Twinkly / preview]
+    Engine -->|light and switch services| HA[Home Assistant]
     Engine <--> Data[(data/config.json<br/>data/state.json)]
 ```
 
@@ -34,9 +34,9 @@ It's one Python process using only the standard library:
 | `engine.py` | The game loop: polls scores, schedules effects, drives the lights |
 | `leagues/` | ESPN client, plus the rules for each sport (what a score means, which plays to calibrate against) |
 | `effects.py` | Every animation as a function of time and LED position, plus the between-game themes |
-| `drivers/` | Twinkly, WLED, Nanoleaf, Hue, Govee and the on-screen preview |
+| `drivers/` | Home Assistant (lights, switches and speakers), Twinkly, Sonos and the on-screen preview |
 | `discovery.py` | Finds lights on your network |
-| `server.py`, `web/` | The phone page and the setup wizard |
+| `server.py`, `web/` | The JSON API and the interface (plain JavaScript modules, no build step) |
 
 ## Following the game
 
@@ -165,8 +165,8 @@ those two numbers, so the same touchdown works on any device:
 
 - A **Twinkly** tree uses the 3D shape you mapped in the Twinkly app.
 - A string **wound round a tree** is laid out as a spiral.
-- A **straight WLED strip** gets `y` = position along the strip, so "fill the tree from the bottom"
-  becomes "fill along the roofline".
+- A **straight strip** (set in Settings › Connections) gets `y` = position along the strip, so "fill the
+  tree from the bottom" becomes "fill along the roofline".
 
 **During the game** the lights show two stripes of your team's accent colour spiralling slowly up
 through the base colour, with occasional soft glints. There are no black gaps or hard sparkles,
@@ -176,7 +176,7 @@ colours that don't (blue and red would make pink) they fade gently through dark 
 **Team colours** come from ESPN, brightened for LEDs: dark navy looks like nothing on an LED. A few
 teams have hand-tuned colours in `colors.py`. Pull requests that tune more teams are welcome.
 
-| Event | Pixel effect | Length (theirs) | Hue team lights | "Flash on scores" lights |
+| Event | Pixel effect | Length (theirs) | Team-colour lights | "Flash on scores" lights |
 |---|---|---|---|---|
 | Touchdown | Fill from the bottom, strobe with a white wave, settle | 15 s (12 s) | 10 flashes + sparkle | 4 flashes |
 | Field goal | 3 pulses shooting up like a kick | 6 s (5 s) | 4 flashes | 2 flashes |
@@ -200,8 +200,7 @@ teams have hand-tuned colours in `colors.py`. Pull requests that tune more teams
 
 Between games, pick one of 24 ambient themes (holiday ones for now), or shuffle them every few minutes.
 A game takes over when it starts, and the theme comes back afterwards. Themes run on addressable
-lights; Hue team lights can take each theme's colours too (a gradient light gets five of them, scattered
-bulb by bulb on a Festavia), and other lights are left alone between games.
+lights (Twinkly and the preview); Home Assistant lights are left alone between games.
 
 <br clear="right">
 
@@ -224,65 +223,46 @@ properly.
 | Device | How it's driven | What's saved and restored |
 |---|---|---|
 | **Twinkly** | Logs in to the local API, switches to realtime mode, streams frames over UDP port 7777 (protocol v1, v2 or v3 depending on firmware; RGB or RGBW) | The mode it was in (movie, playlist, effect, off ...) |
-| **WLED** | Realtime UDP on port 21324 (DNRGB, or DRGBW for RGBW strips). Each packet says "go back to normal after 2 s without data", so a crash never leaves the strip stuck | On/off and brightness |
-| **Philips Hue** | Bridge CLIP v2 API. Each light gets a role: **team colours** (gradients on gradient lights, flashes and sparkle on scores) or **flash on scores** (left alone except a quick flash if it's on) | On/off, brightness, colour or colour temperature, gradient and effect of each team light; flash lights are restored right after each flash |
-| **Nanoleaf** (Shapes, Canvas, Elements, Lines, Light Panels) | Local OpenAPI: switches to external control and streams frames over UDP port 60222, one colour per panel; panel positions give the layout | On/off, brightness and the selected effect |
-| **Govee** (LAN Control) | JSON commands over UDP: scan on 4001, replies on 4002, commands to 4003. One colour per device, with the same **team colours** / **flash on scores** roles as Hue | On/off, brightness and colour or colour temperature |
-| **Home Assistant** (any light it controls: Zigbee, Z-Wave, Matter ...) | REST API: `light.turn_on` / `turn_off`. In the add-on it uses the Supervisor's token; elsewhere a long-lived access token. Same **team colours** / **flash on scores** roles as Hue, with simple colour swaps and a slow pulse, since commands go through the Zigbee/Z-Wave radio | On/off, brightness and colour in the light's own colour mode (hs, xy, rgb/rgbw/rgbww or colour temperature) |
+| **Home Assistant** (any light it controls: Hue, Zigbee, Z-Wave, Matter, Govee, WLED ...) | REST API: `light.turn_on` / `turn_off` (and `switch.*` for switches). In the add-on it uses the Supervisor's token; elsewhere a long-lived access token. Each picked light has a role: **team colours** (colour lights: team colours all game, colour swaps and a slow pulse on scores) or **flash on scores** (left alone except a quick flash if it's on: team colours on colour lights, a brightness pulse on white lights, a blink on on/off lights and switches) | On/off, brightness and colour in the light's own colour mode (hs, xy, rgb/rgbw/rgbww or colour temperature) |
 | **Preview** | Drawn in the web page | Nothing to restore |
 
-Twinkly, WLED and Nanoleaf get frames at 20 per second. Hue, Govee and Home Assistant lights get a
-handful of commands per effect, because they're rate-limited.
+Twinkly lights get frames at 20 per second. Home Assistant lights get a handful of commands per effect,
+because they go through radios and hubs that are rate-limited.
+
+Version 2.0 dropped the direct drivers for Hue, Govee, Nanoleaf, WLED and the Hue Sync Box: those lights
+work through their Home Assistant integrations instead.
 
 ## Setup
 
-<p>
-  <img src="images/setup-lights.png" width="250" alt="Lights step">
-  <img src="images/setup-teams.png" width="250" alt="Teams step">
-  <img src="images/setup-delay.png" width="250" alt="Delay step">
-</p>
+The first run walks through five steps; everything can be changed later.
 
-*The lights screenshot shows example devices.*
+1. **Home Assistant.** Inside the add-on it's the Home Assistant the add-on runs in, with no token.
+   Elsewhere, give its address and a long-lived access token from your profile.
+2. **Lights.** The picker reads Home Assistant's registries in one template call: every light and switch
+   with its area, floor, labels, integration and maker. Search, filter, tick lights (or a whole room),
+   and give each a role. **Blink** flashes a light so you can find it. Groups are hidden by default, so
+   no bulb is driven twice; switches are hidden until you turn them on. Older Home Assistant versions
+   without floors and labels still get rooms.
+3. **Teams.** Pick a league, then tap teams; there's a search box for big leagues like college football.
+   You can mix leagues; the order sets priority.
+4. **Your TV.** Pick how you watch, for a starting delay.
 
-1. **Lights.** The app scans your network:
-   - Twinkly devices answer a UDP broadcast on port 5555.
-   - WLED, Nanoleaf and Hue bridges are found with mDNS (`_wled._tcp`, `_nanoleafapi._tcp`, `_hue._tcp`).
-   - Govee devices answer a multicast scan. This only works once **LAN Control** is switched on for
-     the device in the Govee app.
-   - Hue bridges are also looked up through Philips' `discovery.meethue.com`, which works even when
-     the bridge is on another subnet.
-   - Home Assistant is found with mDNS (`_home-assistant._tcp`); inside the add-on, it's the one it runs in.
+Twinkly lights are found on the network (they answer a UDP broadcast on port 5555) or added by address
+in **Settings › Connections**, which also adds the on-screen preview.
 
-   Anything not found can be added by IP. Some devices need pairing:
-   - **Hue bridge:** press its link button, then tap **Pair**.
-   - **Nanoleaf:** hold the power button for 5–7 seconds until the lights flash, then tap **Pair**.
-   - **Home Assistant** (outside the add-on): paste a long-lived access token from your HA profile.
-
-   Then give each Hue light, Home Assistant light and Govee device a role. **Test** and **Blink** show you which light is
-   which.
-2. **Teams.** Pick a league from the list, then tap teams; there's a search box for big leagues like
-   college football. You can mix leagues; the order sets priority.
-3. **TV delay.** Pick how you watch.
-
-Everything is saved as you go; reopen **Settings** any time.
-
-<img src="images/game-page.png" width="250" align="right" alt="Game page">
-
-The **game page** shows the score, the calibration buttons, the delay slider, your teams, the theme
-picker and test buttons for every effect. With a preview device it also draws the virtual tree live, so
-you can try everything without any lights.
-
-<br clear="right">
+The **Game page** shows the score, the Snap! button and the TV delay, what's on the lights, test buttons
+for every effect, and the between-game themes and music visualizer. With a preview device it also draws
+the virtual tree live, so you can try everything without any lights. Add `?demo` to the address to see
+the whole interface with a made-up house and game.
 
 ## Your data
 
 - Everything lives in `data/` (or `$GAMEDAYLIGHTS_DATA`):
-  - `config.json`: your choices, including the Hue and Nanoleaf keys. Written readable only by you.
+  - `config.json`: your choices, including a Home Assistant token if you gave one. Written readable only by you.
   - `state.json`: learned delays and lights saved mid-game.
-- The browser never receives those keys.
+- The browser never receives the token.
 - The web page has **no login**. Run it on your home network, not exposed to the internet.
-- The only outside services contacted are ESPN (scores, team logos) and Philips' bridge lookup during
-  setup.
+- The only outside service contacted is ESPN (scores, team logos).
 
 ## Limits and honesty
 
@@ -298,9 +278,6 @@ you can try everything without any lights.
   - **Soccer:** calibration has only two kick-offs per match to match against.
 
   Reports are welcome.
-- Govee and Nanoleaf support follows their published local APIs but hasn't been tried on every model.
-  Govee shows one colour per device (no per-segment control).
-- Govee needs UDP port 4002 free on the machine running GamedayLights.
 - Discovery uses broadcast and multicast, which only reach your own network segment. In Docker that
   needs `network_mode: host`.
 

@@ -8,7 +8,6 @@ from gamedaylights import colors, discovery
 from gamedaylights.config import Config, State
 from gamedaylights.drivers.base import spiral_layout
 from gamedaylights.drivers.twinkly import Twinkly
-from gamedaylights.drivers.wled import WLED
 from gamedaylights.effects import THEMES, Show
 from gamedaylights.leagues import LEAGUES
 
@@ -96,40 +95,24 @@ class TestPackets(unittest.TestCase):
         self.assertEqual(p0[12:16], bytes((4, 1, 2, 3)))   # W R G B
         self.assertEqual(t.sock.sent[1][0][11], 1)
 
-    def test_wled_dnrgb_split(self):
-        w = WLED({"id": "w", "type": "wled", "host": "10.0.0.3"}, self.state())
-        w.sock, w.n, w.rgbw = FakeSock(), 600, False
-        w.send([(10, 20, 30, 5)] * 600)
-        self.assertEqual(len(w.sock.sent), 2)
-        p1 = w.sock.sent[1][0]
-        self.assertEqual(p1[:4], bytes((4, 2, 489 >> 8, 489 & 0xFF)))
-        self.assertEqual(p1[4:7], bytes((15, 25, 35)))   # white folded in
-        self.assertEqual(len(p1), 4 + 3 * (600 - 489))
-
-    def test_wled_drgbw(self):
-        w = WLED({"id": "w", "type": "wled", "host": "10.0.0.3"}, self.state())
-        w.sock, w.n, w.rgbw = FakeSock(), 100, True
-        w.send([(1, 2, 3, 4)] * 100)
-        self.assertEqual(w.sock.sent[0][0][:6], bytes((3, 2, 1, 2, 3, 4)))
-
 
 class TestMdns(unittest.TestCase):
     def test_parse_response(self):
         def name(s):
             return b"".join(bytes((len(p),)) + p.encode() for p in s.split(".")) + b"\x00"
-        svc = name("_wled._tcp.local")
+        svc = name("_home-assistant._tcp.local")
         ptr_rdata = b"\x07kitchen" + b"\xc0\x0c"   # pointer back to the question name
         a_name = name("kitchen.local")
         pkt = struct.pack(">HHHHHH", 0, 0x8400, 1, 1, 0, 1) + svc + struct.pack(">HH", 12, 1)
         pkt += b"\xc0\x0c" + struct.pack(">HHIH", 12, 1, 120, len(ptr_rdata)) + ptr_rdata
         pkt += a_name + struct.pack(">HHIH", 1, 0x8001, 120, 4) + socket.inet_aton("192.168.9.9")
         recs = discovery.parse_mdns(pkt)
-        self.assertIn((12, "_wled._tcp.local", "kitchen._wled._tcp.local"), recs)
+        self.assertIn((12, "_home-assistant._tcp.local", "kitchen._home-assistant._tcp.local"), recs)
         self.assertIn((1, "kitchen.local", "192.168.9.9"), recs)
 
     def test_query_packet(self):
-        q = discovery.mdns_query_packet("_hue._tcp.local")
-        self.assertTrue(q.endswith(b"\x04_hue\x04_tcp\x05local\x00\x00\x0c\x00\x01"))
+        q = discovery.mdns_query_packet("_sonos._tcp.local")
+        self.assertTrue(q.endswith(b"\x06_sonos\x04_tcp\x05local\x00\x00\x0c\x00\x01"))
 
 
 class TestConfig(unittest.TestCase):

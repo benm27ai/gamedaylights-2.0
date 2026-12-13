@@ -1,9 +1,9 @@
 """Light driver interface.
 
 Two kinds of device:
-  PixelDriver  addressable LEDs we stream frames to (Twinkly, WLED, browser preview). Exposes
+  PixelDriver  addressable LEDs we stream frames to (Twinkly, browser preview). Exposes
                n, y[], a[] (each LED's height and angle, 0..1) for the animations in effects.py.
-  SceneDriver  lights we send colour commands to (Hue). Gets team colours and named effects.
+  SceneDriver  lights we send colour commands to (Home Assistant). Gets team colours and named effects.
 
 Both have take_over() / release(): remember how the device was before a game or theme, and put it back
 exactly afterwards. What they saved lives in state.json so a restart mid-game still restores properly.
@@ -110,12 +110,3 @@ class SceneDriver(Driver):
 
     def interrupt(self):
         """Stop any running effect (a button was pressed)."""
-
-    def music(self, cols, energy, flash=False):
-        """While music plays (the visualizer): slow, smooth changes to these colours (rgb tuples), energy 0..1."""
-
-    def music_end(self):
-        """The music stopped: put back anything music() changed."""
-
-    def theme(self, look):
-        """Between games: show a theme's look (effects.THEME_HUE entry) without taking the lights over."""

@@ -1,6 +1,44 @@
 # Changelog
 
-Downloads and Docker tags for each version are on the [releases page](https://github.com/roundmango/gamedaylights/releases).
+Docker tags for each version are on the [releases page](https://github.com/benm27ai/gamedaylights-2.0/releases).
+
+## 2.0.0 (in progress): Home Assistant at the centre, and a new interface
+
+GamedayLights 2.0 is a fork of [roundmango/gamedaylights](https://github.com/roundmango/gamedaylights).
+Versions before 2.0 are the original project's.
+
+- **A new interface, built from scratch:**
+  - A sidebar on computers, an icon rail on tablets and a tab bar on phones.
+  - The interface takes on the colour of the team that's playing.
+  - A broadcast-style scoreboard on the Game page.
+  - New type (Archivo and JetBrains Mono, served with the app), a new icon set and a new logo.
+- **Light picker for Home Assistant:**
+  - Search, and filter by floor, room, label, brand, what a light can do (colour, white, on/off), what's
+    on now and what's picked.
+  - Pick a whole room at once, and see your picks in a tray beside the list.
+  - Each light shows its colour live. **Blink** finds one in the house.
+  - Groups are hidden by default, so no bulb is driven twice; a toggle shows them.
+  - Switches are optional: a plug with a goal lamp on it can flash on scores.
+  - Picks save as you go.
+- **Flash on scores works on any light:** white-only lights pulse their brightness, and on/off lights and
+  switches blink.
+- **Teams page:**
+  - Reorder your teams, and change each team's settings in place.
+  - A logo grid for each league, with search.
+- **Settings in one page:**
+  - TV delay, game-day timing, sounds and speakers.
+  - Connections: Home Assistant (a token outside the add-on), Twinkly found on the network or added by
+    address, and the on-screen preview.
+- **First-run setup in five steps,** with a picture of how the TV delay works.
+- **Demo mode:** add `?demo` to the address to try the interface with a made-up house and a live game,
+  with no lights or Home Assistant.
+- **Removed:**
+  - The direct drivers for Philips Hue, Govee, Nanoleaf, WLED and the Hue Sync Box. Use their Home
+    Assistant integrations instead.
+  - The Windows and Mac tray app, and the compose file.
+  - Hue-only extras went with the Hue driver: theme colours on Hue lights, Hue lights joining the music,
+    and the TV backlight role.
+  - Twinkly stays a direct driver, for pixel-by-pixel effects.
 
 ## 0.6.0: Music visualizer, sounds, and more Hue
 

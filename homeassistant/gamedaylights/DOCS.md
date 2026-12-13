@@ -4,37 +4,42 @@ Your lights celebrate when your team scores, at the moment you see it on your TV
 
 ## Setup
 
-1. Start the add-on and open **Game-day lights** in the sidebar.
-2. Follow the setup: add the lights it finds, pick your teams, pick how you watch.
+1. Start the add-on and open **Game-day lights** in the sidebar. Inside the add-on, Home Assistant is
+   connected already: there's no token to paste.
+2. Follow the five setup steps:
+   - **Lights:** search or filter Home Assistant's lights by floor, room, label, brand or what they can
+     do, and tick them, or a whole room at once. Colour lights show **team colours**; any light (or
+     switch) can **flash on scores**. Blink one to find it.
+   - **Teams:** pick your teams from any league ESPN covers. The top of the list wins when two play at once.
+   - **Your TV:** antenna, cable, a live TV app or streaming sets a starting delay.
 3. On your phone, open `http://<your Home Assistant address>:8471` (for example
-   `http://homeassistant.local:8471`). During a game, use the phone page to tap **Snap!** /
-   **Puck drop!** / **Basket!** when you see it on TV: that sets the delay to the second.
+   `http://homeassistant.local:8471`). During a game, tap **Snap!** / **Puck drop!** / **Basket!** on the
+   Game page when you see it on TV: that sets the delay to the second.
 
-The add-on uses the host network so it can find your lights and stream to them. It serves its own page
+The add-on uses the host network so it can find Twinkly lights and stream to them. It serves its own page
 on port **8471**; make sure nothing else on the host uses that port.
 
-**Lights paired to Home Assistant** (Zigbee/ZHA, Zigbee2MQTT, Z-Wave, Matter, or any other integration):
-add **Home Assistant (this one)** in the lights step, then pick a role for each light. No token is needed
-inside the add-on. These lights get team colours and flashes rather than animations, because commands
-go through Home Assistant and the Zigbee/Z-Wave radio.
+Groups are hidden in the light picker by default, so no bulb is driven twice (once on its own and once
+through a group); turn on **Groups** to pick them. Switches (a plug with a goal lamp on it, say) are
+hidden until you turn on **Switches**. Light commands go through Home Assistant and its radios (Zigbee,
+Z-Wave, Matter, Wi-Fi), so these lights get team colours and flashes rather than animations.
 
-Settings (including the Hue/Nanoleaf keys) are stored in the add-on's private data folder and are
-included in Home Assistant backups.
+Settings are stored in the add-on's private data folder and are included in Home Assistant backups.
 
 The lights GamedayLights controls should not be changed by Home Assistant automations during a game:
 GamedayLights saves each light's state before the game and puts it back afterwards.
 
 ## Sounds and music
 
-**Sounds** (off until you turn them on in Settings › Sounds): Sonos speakers, and speakers in Home Assistant
-(Google Cast, HomePod, Echo ...), play a goal horn or your team's own song with the lights.
+**Sounds** (off until you turn them on in Settings › Sounds): speakers in Home Assistant (Sonos, Google
+Cast, HomePod, Echo ...) play a goal horn or your team's own song with the lights.
 
-**Music visualizer:** between games, **Dance to music** on the game page listens through your phone's
+**Music visualizer:** between games, **Dance to music** on the Game page listens through your phone's
 microphone; open the page over https for that (browsers only allow the microphone on secure pages). The
 AirPlay version needs a separate AirPlay receiver; see the
-[music guide](https://github.com/roundmango/gamedaylights/blob/main/docs/music.md).
+[music guide](https://github.com/benm27ai/gamedaylights-2.0/blob/main/docs/music.md).
 
 ## More
 
-See the [project page](https://github.com/roundmango/gamedaylights) and
-[how it works](https://github.com/roundmango/gamedaylights/blob/main/docs/how-it-works.md).
+See the [project page](https://github.com/benm27ai/gamedaylights-2.0) and
+[how it works](https://github.com/benm27ai/gamedaylights-2.0/blob/main/docs/how-it-works.md).

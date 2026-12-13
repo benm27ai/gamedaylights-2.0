@@ -32,5 +32,5 @@ If you are reporting a timing problem, please include:
    `homeassistant/gamedaylights/config.yaml` (a test checks they match: the add-on pulls the image with
    that tag).
 2. Tag `vX.Y.Z` and push the tag. Then:
-   - CI publishes the Docker image (`X.Y.Z`, `X.Y`, `latest`) for amd64, arm64 and armv7;
-   - CI builds the Windows and macOS tray apps and attaches them to the GitHub release.
+   - CI publishes the Docker image (`X.Y.Z`, `X.Y`, `latest`) for amd64, arm64 and armv7, which the
+     Home Assistant add-on installs.
