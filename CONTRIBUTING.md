@@ -37,5 +37,6 @@ If you are reporting a timing problem, please include:
 
 Test builds: pushing to a branch listed in `.github/workflows/docker.yml` publishes an image tagged with
 the version in `__init__.py`. Add the repository to Home Assistant as `https://github.com/OWNER/REPO#BRANCH`
-to install it, and bump the version (both places, e.g. `2.0.0-dev.2`) for each build you want Home
-Assistant to offer as an update.
+to install it, and bump the version (both places, e.g. `2.0.0-alpha.4`) for each build you want Home
+Assistant to offer as an update. Number test builds `-alpha.N`, `-beta.N` or `-rc.N`, never `-dev.N`: Home
+Assistant ranks `2.0.0-dev` above `2.0.0-dev.2`, so it would not offer the newer build (a test checks this).

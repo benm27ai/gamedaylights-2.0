@@ -7,6 +7,8 @@ Docker tags for each version are on the [releases page](https://github.com/benm2
 GamedayLights 2.0 is a fork of [roundmango/gamedaylights](https://github.com/roundmango/gamedaylights).
 Versions before 2.0 are the original project's.
 
+- **Test builds are now numbered 2.0.0-alpha.N.** Home Assistant ranks 2.0.0-dev above 2.0.0-dev.2 and
+  2.0.0-dev.3, so it never offered those two as updates. 2.0.0-alpha.3 has everything from both.
 - **A new interface, built from scratch:**
   - A sidebar on computers, an icon rail on tablets and a tab bar on phones.
   - The interface takes on the colour of the team that's playing.
@@ -20,21 +22,21 @@ Versions before 2.0 are the original project's.
   - Groups are hidden by default, so no bulb is driven twice; a toggle shows them.
   - Switches are optional: a plug with a goal lamp on it can flash on scores.
   - Picks save as you go.
-- **Smooth celebrations on Home Assistant lights** (2.0.0-dev.2): the hard colour cuts every 0.6 s are
+- **Smooth celebrations on Home Assistant lights** (2.0.0-alpha.3): the hard colour cuts every 0.6 s are
   gone. Each moment plays a celebration made of blocks that fade on the bulb itself (glow, breathe,
   dance, fade, flash, dark), with commands at least 0.3 s apart and flashes capped at about one a second.
   New defaults: Swell for big scores, Glow for smaller ones, Nod for extra points, Sunrise for kickoff,
   Flag wave, Victory (repeats through the win) and Fade out. Classic keeps the old style, slowed down.
-- **Celebrations page and timeline editor** (2.0.0-dev.2): choose the celebration for each moment, try it
+- **Celebrations page and timeline editor** (2.0.0-alpha.3): choose the celebration for each moment, try it
   on your lights, or make your own on a Limelight-style timeline: a lane per light role, blocks you drag
   and stretch, colours from the team (or any colour), a live preview of your lights, undo, and
   **Play on my lights**.
-- **Light map** (2.0.0-dev.3): **Lights › Map** shows a floor plan for each floor. Rooms come from your Home
+- **Light map** (2.0.0-alpha.3): **Lights › Map** shows a floor plan for each floor. Rooms come from your Home
   Assistant areas and are laid out for you; drag them into place, drag a corner to resize, and drag each
   light to where it is. The map shows what every light is doing now, and plays any celebration in the
   page. Lights play in map order, so neighbours alternate in the team look and a dance moves from one
   light to the next.
-- **Choose the lights for each moment** (2.0.0-dev.3): on the Celebrations page every moment has its own
+- **Choose the lights for each moment** (2.0.0-alpha.3): on the Celebrations page every moment has its own
   set of lights, so a penalty flag can light just the basement while a touchdown lights the whole house.
   Tap lights on the map or tick them room by room. A light that sits a moment out keeps doing what it was
   doing. Twinkly lights can sit out too.

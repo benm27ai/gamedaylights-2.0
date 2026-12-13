@@ -3,7 +3,8 @@ name: docker
 #   main branch -> :edge     tag v1.2.3 -> :1.2.3, :1.2, :latest
 #   a test branch below -> :<version in gamedaylights/__init__.py>, so the Home Assistant add-on can be
 #   installed from that branch (Repositories: https://github.com/OWNER/REPO#BRANCH). Bump the version in
-#   __init__.py and config.yaml for each test build, so Home Assistant offers the update.
+#   __init__.py and config.yaml for each test build (2.0.0-alpha.N, not -dev.N), so Home Assistant offers
+#   the update.
 on:
   push:
     branches: [main, claude/vibrant-turing-fm1zq2]

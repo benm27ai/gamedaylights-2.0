@@ -1,5 +1,7 @@
 name: GamedayLights
-version: "2.0.0-dev.3"   # must match gamedaylights.__version__ (the image tag pulled from GHCR)
+version: "2.0.0-alpha.3"   # must match gamedaylights.__version__ (the image tag pulled from GHCR)
+# Test builds are 2.0.0-alpha.N (then -beta.N, -rc.N). Not -dev.N: Home Assistant ranks 2.0.0-dev above
+# 2.0.0-dev.2, so it never offered those builds as updates.
 slug: gamedaylights
 description: Your Home Assistant lights celebrate when your team scores, timed to your TV (plus Twinkly pixel effects)
 url: https://github.com/benm27ai/gamedaylights-2.0

@@ -13,6 +13,11 @@ class TestRelease(unittest.TestCase):
         cfg = (ROOT / "homeassistant" / "gamedaylights" / "config.yaml").read_text()
         self.assertEqual(re.search(r'^version:\s*"([^"]+)"', cfg, re.M).group(1), __version__)
 
+    def test_version_is_one_home_assistant_can_rank(self):
+        """Home Assistant ranks versions with AwesomeVersion, which puts 2.0.0-dev above 2.0.0-dev.2: a -dev.N
+        build is never offered as an update. Test builds are -alpha.N, -beta.N or -rc.N."""
+        self.assertRegex(__version__, r"^\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?$")
+
     def test_only_one_addon_config(self):
         """The Supervisor treats every config.yaml/json in the repo as an add-on."""
         found = [p for p in ROOT.rglob("config.*") if p.suffix in (".yaml", ".yml", ".json")
