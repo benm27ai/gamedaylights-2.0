@@ -115,6 +115,13 @@ class Engine:
             log(f"{kind}: held back by house rules ({why})")
         return why
 
+    def switched_off(self, league, kind):
+        """Whether this moment is switched off on the Celebrations page (then it doesn't play; tests still do)."""
+        if shows.moment_key(league, kind) in (self.cfg.get("moments_off") or []):
+            log(f"{kind}: switched off on the Celebrations page")
+            return True
+        return False
+
     def apply_quiet(self, max_age=30.0):
         """Hand quiet rooms' lights back (and take them again once their quiet time is over)."""
         q = set(self.rules.check(max_age)["quiet"])
@@ -750,7 +757,7 @@ class Engine:
                     if k in BALL:   # the game's over: who has the ball doesn't matter any more
                         tests.discard(item)
                         continue
-                    if item not in tests and self.hold(k):
+                    if item not in tests and (self.switched_off(league, k) or self.hold(k)):
                         if k in ("win", "win_short"):
                             game_id, self.status["game"] = None, None
                         continue
@@ -801,7 +808,7 @@ class Engine:
                     continue
                 if k in ("win", "win_short", "loss") and item not in tests:
                     self.possession(None, None)   # the game's over: back to team colours
-                if item in tests or not self.hold(k):
+                if item in tests or not (self.switched_off(league, k) or self.hold(k)):
                     self.play(league, k, opp_pal if theirs else home, home)
                 tests.discard(item)
                 if k in ("win", "win_short"):   # team colours for a while after a win, unless a theme is picked

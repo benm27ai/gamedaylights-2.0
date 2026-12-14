@@ -401,11 +401,15 @@ def make_handler(app):
                     raise ValueError("not one of your teams")
                 fields = {k: b[k] for k in ("mode", "devices", "watch", "win") if k in b}
                 return {"team": cfg.set_team(key, **fields)}
-            elif p == "/api/celebrations":   # {"moment": "football:td", "show": "swell" | null, "left_out": [ids]}
+            elif p == "/api/celebrations":   # {"moment": "football:td", "show": "swell" | null, "on": bool, "left_out": [ids]}
+                if "on" in b:
+                    shows.set_on(cfg, str(b.get("moment") or ""), bool(b["on"]))
                 if "show" in b:
                     shows.choose(cfg, str(b.get("moment") or ""), b.get("show"))
                 if "left_out" in b:
                     shows.set_left_out(cfg, b.get("moment"), b["left_out"] if isinstance(b["left_out"], list) else [])
+                if "on" in b:   # switching one on or off can move its partners too (a flag and a challenge share one)
+                    return {"moments": shows.moments(cfg)}
             elif p == "/api/rules":   # house rules: {"rules": {bed, vacation, limelight, quiet}}
                 r = rules.save(cfg, b.get("rules"))
                 e.rules.at = 0   # check them again now

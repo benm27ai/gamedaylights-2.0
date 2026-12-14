@@ -71,6 +71,9 @@ WHITE = (255, 236, 214)
 FAMILY_NAMES = {"football": "Football", "basketball": "Basketball", "baseball": "Baseball",
                 "hockey": "Hockey", "soccer": "Soccer"}
 COMMON_MOMENTS = [("opp", "Their score", "glow"), ("win", "Win", "victory"), ("loss", "Loss", "fadeout")]
+# Moments that have a switch of their own in config (Teams › Every game shows them too). Every other moment is on
+# unless it's in "moments_off"; the two flags share one switch, and "moments_off" turns one of them off alone.
+SWITCHES = {"opp": "celebrate_opp", "football:first": "first_downs", "football:flag": "flags", "football:challenge": "flags"}
 
 _presets = None
 
@@ -487,8 +490,35 @@ def set_left_out(cfg, moment, ids):
         cfg.save()
 
 
+def is_on(cfg, key):
+    """Whether a moment (moment_key()) celebrates at all. Switched off, the lights carry on as they were."""
+    sw = SWITCHES.get(key)
+    return (sw is None or bool(cfg.get(sw))) and key not in (cfg.get("moments_off") or [])
+
+
+def set_on(cfg, key, on):
+    """Switch a moment on or off. A moment with a switch of its own sets that switch (Teams › Every game)."""
+    if not isinstance(key, str) or not 0 < len(key) <= 60:
+        raise ValueError("unknown moment")
+    sw = SWITCHES.get(key)
+    partners = [k for k, v in SWITCHES.items() if sw and v == sw and k != key]
+    with cfg.lock:
+        off = [k for k in cfg.get("moments_off") or [] if k != key]
+        if on:
+            if sw and not cfg.get(sw):
+                cfg.data[sw] = True
+                off += [k for k in partners if k not in off]   # they were off with the switch: they stay off
+        elif sw and all(k in off for k in partners):   # the last one on its switch: turn the switch off
+            cfg.data[sw] = False
+            off = [k for k in off if k not in partners]
+        else:
+            off.append(key)
+        cfg.data["moments_off"] = off
+        cfg.save()
+
+
 def moments(cfg):
-    """Every moment for the sports you follow: [{key, label, group, default, show, left_out, try: {league, kind}}]."""
+    """Every moment for the sports you follow: [{key, label, group, default, show, on, left_out, try: {league, kind}}]."""
     chosen = cfg.get("celebrations") or {}
     out_of = cfg.get("left_out") or {}
     out, seen = [], set()
@@ -501,14 +531,14 @@ def moments(cfg):
         for kind in [lg.start_kind] + [k for k in lg.events if k != lg.start_kind]:
             key = moment_key(lg, kind)
             out.append({"key": key, "label": lg.events[kind].label, "group": FAMILY_NAMES.get(fam, fam.title()),
-                        "default": default_for(lg, kind), "show": chosen.get(key), "left_out": out_of.get(key, []),
-                        "try": {"league": lg.id, "kind": kind}})
+                        "default": default_for(lg, kind), "show": chosen.get(key), "on": is_on(cfg, key),
+                        "left_out": out_of.get(key, []), "try": {"league": lg.id, "kind": kind}})
     first = mine[0]
     big = next((k for k, e in first.events.items() if e.room >= 4), next(iter(first.events)))
     kinds = {"opp": "opp_" + big, "win": "win_short", "loss": "loss"}
     for key, label, d in COMMON_MOMENTS:
         out.append({"key": key, "label": label, "group": "Every game", "default": d, "show": chosen.get(key),
-                    "left_out": out_of.get(key, []), "try": {"league": first.id, "kind": kinds[key]}})
+                    "on": is_on(cfg, key), "left_out": out_of.get(key, []), "try": {"league": first.id, "kind": kinds[key]}})
     return out
 
 

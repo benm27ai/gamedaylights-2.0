@@ -192,6 +192,37 @@ class TestShows(unittest.TestCase):
             self.assertEqual(saved["devices"][0]["lights"], {"light.a": "r_tree01", "light.b": "flash", "light.c": "team"})
             self.assertEqual(sorted(saved["shows"][0]["lanes"]), ["flash", "r_tree01", "team"])   # (saved with sorted keys)
 
+    def test_switch_moments_on_and_off(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Config(Path(tmp) / "config.json")
+            cfg.update(teams=["nfl:CIN"])
+            on = lambda: {m["key"]: m["on"] for m in shows.moments(cfg)}
+            self.assertTrue(on()["football:td"])
+            self.assertFalse(on()["football:flag"])   # flags are off until you turn them on
+            shows.set_on(cfg, "football:td", False)
+            self.assertEqual(cfg["moments_off"], ["football:td"])
+            self.assertFalse(on()["football:td"])
+            shows.set_on(cfg, "football:td", True)
+            self.assertEqual(cfg["moments_off"], [])
+            # a moment with a switch of its own sets it (Teams › Every game shows the same)
+            shows.set_on(cfg, "opp", False)
+            self.assertEqual((cfg["celebrate_opp"], cfg["moments_off"]), (False, []))
+            shows.set_on(cfg, "football:first", False)
+            self.assertFalse(cfg["first_downs"])
+            # the two flags share one: turning one on leaves the other off, and the last one off turns it off
+            shows.set_on(cfg, "football:flag", True)
+            self.assertTrue(cfg["flags"])
+            self.assertEqual((on()["football:flag"], on()["football:challenge"]), (True, False))
+            shows.set_on(cfg, "football:challenge", True)
+            self.assertEqual((on()["football:challenge"], cfg["moments_off"]), (True, []))
+            shows.set_on(cfg, "football:flag", False)
+            self.assertEqual((cfg["flags"], cfg["moments_off"]), (True, ["football:flag"]))
+            shows.set_on(cfg, "football:challenge", False)
+            self.assertEqual((cfg["flags"], cfg["moments_off"]), (False, []))
+            self.assertEqual(Config(Path(tmp) / "config.json")["flags"], False)   # saved
+            with self.assertRaises(ValueError):
+                shows.set_on(cfg, "", True)
+
     def test_moments_and_defaults(self):
         nfl, nhl, mlb = LEAGUES["nfl"], LEAGUES["nhl"], LEAGUES["mlb"]
         self.assertEqual(shows.moment_key(nfl, "td"), "football:td")

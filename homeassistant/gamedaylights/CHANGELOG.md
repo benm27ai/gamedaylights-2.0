@@ -56,6 +56,15 @@ Versions before 2.0 are the original project's.
     in team colours. Quiet rooms are hatched on the light map.
   - The Game page says when a rule is holding the lights back, and when it last did. The test buttons
     always play.
+- **A tidier Celebrations page, with an on/off switch for every moment** (2.0.0b8):
+  - **A tab for each sport** you follow (Football, Hockey, Soccer ...), then **Every game** (their score,
+    win, loss) and the **Library** of celebrations. The page opens on the tab you last used.
+  - **Switch a moment off** and nothing plays for it: the lights carry on as they were. Their score, first
+    downs and flags still follow their switches on the Teams page too, so the two always agree.
+  - Each moment is one clean row: its switch, what plays (with a small preview of it), which lights join
+    in, a pencil to open it on the timeline, and Try.
+  - The Library lists your own celebrations first, with a card to start a new one, then the built-in
+    ones. A card shows which moments use it.
 - **Lights off between blocks, a timeline you can zoom, drag to copy, and who has the ball** (2.0.0b7):
   - **Between blocks**, a new setting for each celebration: **Off** (a light is lit only while a block is
     on its row, like a stage show, so light can hop from one pendant to the next), **Hold the look** (as
