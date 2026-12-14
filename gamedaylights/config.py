@@ -38,6 +38,8 @@ DEFAULT_CONFIG = {
         "team": {},         # team key -> {category: sound}: e.g. your team's own goal horn (an upload)
     },
     "pregame_minutes": 60,
+    "game_look": True,      # "During the game": team-colour lights wear the colours from pregame_minutes before
+                            # the start to the end; off: every light stays as it is until a celebration plays
     "after_win_hours": 2,
     "delay_preset": None,
     "delay": {"default": 40.0},   # per team ("nfl:CIN": 8.0) or league ("nhl": 41.0) once set, else default

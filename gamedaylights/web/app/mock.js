@@ -116,7 +116,7 @@ export function createMock() {
   const gameOf = (rid) => allRoles().find((r) => r.id === rid)?.game;
   const cfg = {
     setup_done: true, teams: ['nfl:CIN', 'nhl:DET', 'eng.1:ARS'], celebrate_opp: true, flags: true, first_downs: true, theme: 'x_aurora',
-    viz: 'glow', viz_album: true, pregame_minutes: 60, after_win_hours: 2, delay_preset: 'livetv', shuffle_minutes: 5,
+    viz: 'glow', viz_album: true, pregame_minutes: 60, game_look: true, after_win_hours: 2, delay_preset: 'livetv', shuffle_minutes: 5,
     delay: {default: 35, 'nfl:CIN': 38}, team_settings: {'nhl:DET': {mode: 'wins', win: 'short'}},
     sound: {on: true, url: 'http://192.168.1.20:8471', sounds: {}, team: {}},
     devices: [
@@ -217,7 +217,7 @@ export function createMock() {
       {key: 'eng.1:ARS', name: 'Arsenal', primary: '#ff0107', secondary: '#ffffff'}],
     roles: allRoles(),
     lights: Object.fromEntries(allRoles().map((r) => [r.id, Object.keys(roles).filter((k) => roles[k] === r.id)])),
-    pixels: [{id: 'tw1', name: 'Tree'}], map: lightMap, ha: 'ha1',
+    pixels: [{id: 'tw1', name: 'Tree'}], map: lightMap, ha: 'ha1', game_look: cfg.game_look, pregame_minutes: cfg.pregame_minutes,
   });
 
   let us = 24, them = 17, clock = 252, ball = 'us', playing = null, playingUntil = 0, lastScoreAt = t0 - 94, cal = '', delay = 38;
@@ -244,7 +244,7 @@ export function createMock() {
       clock: `${Math.floor(Math.max(0, clock - (now - t0)) / 60)}:${String(Math.floor(Math.max(0, clock - (now - t0)) % 60)).padStart(2, '0')} - 3rd`};
     const picked = Object.keys(roles).length;
     return {
-      version: '2.0.0b8', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
+      version: '2.0.0b9', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
       feed_lag: 7, last_score: `+7 (${us}-${them})`, ago: Math.round(now - lastScoreAt), hist: hist().map(([a, c, p]) => [a, c, p]),
       muted: false, skipped: null, paused_until: pausedUntil,
       rules: (() => { const n = ruleNow(); return {hold: n.hold, vacation: n.vacation ? 'Vacation mode' : null, quiet: n.quiet_rooms.map((a) => AREAS.find((x) => x.id === a)?.name || a),
@@ -252,7 +252,7 @@ export function createMock() {
       next_game: {id: '402', abbr: 'DET', opp_abbr: 'TOR', start: now + 3600 * 26},
       cal: cal || '', pending_taps: 0, tap_label: 'Snap!', tap_help: 'Tap the instant you see the ball snapped on TV. Do it on 2-3 plays.',
       period_label: 'Q', periods: 4, has_clock: true, clock_up: false,
-      theme: cfg.theme, theme_now: null, themes: THEMES, theme_colours: THEME_COLOURS, playing,
+      theme: cfg.theme, theme_now: null, game_look: cfg.game_look, themes: THEMES, theme_colours: THEME_COLOURS, playing,
       devices: [{id: 'ha1', type: 'homeassistant', kind: 'scene', name: 'Home Assistant', ok: true, error: null, active: true, team_lights: 8, flash_lights: 6},
         {id: 'tw1', type: 'twinkly', kind: 'pixels', name: 'Tree', ok: true, error: null, active: true, leds: 250}],
       ha: {in_addon: true, id: 'ha1', connected: true, ok: true, error: null, host: 'supervisor', picked,

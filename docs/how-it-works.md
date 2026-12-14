@@ -265,9 +265,22 @@ Zoomed in, blocks snap to 0.05 s instead of 0.1 s. Built-in ones are saved as
 your own copy. The logic is `gamedaylights/shows.py`, with a copy in `web/app/shows.js` for the
 preview; a test checks the two agree.
 
+**During the game** (the first row of the Celebrations page's Every game tab, `game_look` in
+`config.json`): on, lights in a team-colours role wear the team's colours from `pregame_minutes` before the
+start to the end, and lights in a Who has the ball role show who has it. Off, every light stays as it is
+during the game: a celebration takes the lights it needs, plays, and gives them back as they were. Switching
+it mid-game takes effect at once.
+
+**Changing your lights mid-game.** Picking or unpicking a light, or moving one to another role, makes the
+engine rebuild only the Home Assistant connection, and the new one takes over from the old (`adopt` in the
+driver): lights still in the team look aren't touched, a light no longer in it goes back to how it was, and
+a light new to it is left alone until the next game. Other devices, Twinkly say, carry on untouched.
+
 **Light roles.** Every picked light has a role. Two are built in: **Team colours** (colour lights only;
 team colours all game, and the celebration's Team colours lane on every score) and **Flash on scores**
-(any light; left as it is, then the Flash lane). You can add up to eight of your own on the Lights page,
+(any light; left as it is, then the Flash lane). A light you pick starts in the one for its kind. Which
+role each light is in, and your own roles, are set on the Celebrations page, under **Lights** (the Lights
+page only picks which lights GamedayLights may use). You can add up to eight roles of your own,
 such as Tree or TV strip, and each one is either team colours all game or left as it is. In a celebration
 your role plays the Team colours or Flash lane, whichever it's like, until you give it a lane of its own
 (**Own lane for …** in the editor copies the lane it was following, to start from). A lane of its own
@@ -381,8 +394,9 @@ The first run walks through five steps; everything can be changed later.
 1. **Home Assistant.** Inside the add-on it's the Home Assistant the add-on runs in, with no token.
    Elsewhere, give its address and a long-lived access token from your profile.
 2. **Lights.** The picker reads Home Assistant's registries in one template call: every light and switch
-   with its area, floor, labels, integration and maker. Search, filter, tick lights (or a whole room),
-   and give each a role. **Blink** flashes a light so you can find it. Groups are hidden by default, so
+   with its area, floor, labels, integration and maker. Search, filter and tick lights (or a whole
+   room). Ticking a light changes nothing on it: it only lets GamedayLights use it, and what it does is
+   set on the Celebrations page. **Blink** flashes a light so you can find it. Groups are hidden by default, so
    no bulb is driven twice; switches are hidden until you turn them on. Older Home Assistant versions
    without floors and labels still get rooms.
 3. **Teams.** Pick a league, then tap teams; there's a search box for big leagues like college football.

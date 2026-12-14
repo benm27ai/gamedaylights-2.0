@@ -40,6 +40,7 @@ class Engine:
         self.status = {"game": None, "last_score_at": None, "last_score": "", "hist": [], "taps": [],
                        "cal_msg": "", "theme_now": None, "playing": None, "ball": None}
         self.devices, self.pixels, self.scenes, self.shows = [], [], [], {}
+        self.adopted, self.kept = set(), set()   # device ids the last reload handed over / left as they were
         self.reload = True
         self.theme = {"on": False, "cur": None, "since": 0, "t0": 0}
         self.next_start_retry = 0
@@ -64,12 +65,31 @@ class Engine:
         self.held = None     # {"what", "why", "at"}: the last celebration house rules held back
 
     # ---------- devices ----------
+    def signature(self, dev_cfg):
+        """What a device is built from: its settings, and the light roles. Same signature, nothing to rebuild."""
+        return json.dumps([dev_cfg, shows.roles(self.cfg)], sort_keys=True, default=str)
+
     def load_devices(self):
+        """(Re)build the devices from the config. Ones whose settings didn't change carry on untouched, and a
+        Home Assistant whose picks changed mid-game takes over from the old one without a blink (adopt): your
+        lights only change when a celebration plays, never because you picked one. adopted: those device ids."""
+        wanted = {d["id"]: d for d in self.cfg["devices"] if d.get("enabled", True)}
+        keep, handover = {}, {}
         for d in self.devices:
-            if d.active:
+            c = wanted.get(d.id)
+            if c is not None and d.ok and getattr(d, "sig", None) == self.signature(c):
+                keep[d.id] = d
+            elif c is not None and d.active and hasattr(d, "adopt") and c.get("type") == d.type:
+                handover[d.id] = d
+            elif d.active:
                 self.safe(d.release)
-        self.devices = drivers.build(self.cfg, self.state)
-        for d in self.devices:
+        built = drivers.build(self.cfg, self.state)
+        self.devices, self.adopted, self.kept = [], set(), set(keep)
+        for d in built:
+            if d.id in keep:
+                self.devices.append(keep[d.id])
+                continue
+            d.sig = self.signature(d.cfg)
             if hasattr(d, "place"):   # Home Assistant lights play in the light map's order
                 d.place = lambda: lightmap.order(self.cfg)
             if hasattr(d, "quiet"):   # and know which are in a quiet room now
@@ -77,10 +97,21 @@ class Engine:
             if hasattr(d, "roles"):   # and the light roles (yours as well as the built-in two)
                 d.roles = shows.roles(self.cfg)
             d.start()
+            old = handover.pop(d.id, None)
+            if old is not None:
+                if d.ok and old.ok:
+                    self.safe(d.adopt, old)
+                    self.adopted.add(d.id)
+                else:
+                    self.safe(old.release)
+            self.devices.append(d)
+        for old in handover.values():
+            self.safe(old.release)
         self.pixels = [d for d in self.devices if d.kind == "pixels"]
         self.scenes = [d for d in self.devices if d.kind == "scene"]
         self.speakers = [d for d in self.devices if d.plays_sound]
-        self.shows = {d.id: Show(d) for d in self.pixels if d.ok}
+        self.shows = {d.id: (self.shows.get(d.id) if d.id in keep and d.id in self.shows else Show(d))
+                      for d in self.pixels if d.ok}
         self.reload = False
         self.next_start_retry = time.time() + 60
 
@@ -504,16 +535,18 @@ class Engine:
         flagged, next_flags = set(), 0   # flag plays already handled (wallclock, kind)
         last_state, next_poll = None, 0
         standby = False   # a game is on but a Limelight show has the lights: take them when it's over
+        look = True       # this game's team look ("During the game", cfg game_look); off: as they are between moments
         tests = set()     # queued moments that came from a test button: house rules don't hold those
         while True:
             now = time.time()
             if self.reload:
                 self.load_devices()
-                if game_id and mode == "all" and not standby:
+                if game_id and mode == "all" and look and not standby:
                     self.use(home)
                     self.take_over(ids=ids)
                     for d in self.scenes:
-                        self.safe(d.team, home)
+                        if d.id not in self.adopted and d.id not in self.kept:   # (the rest are as they were)
+                            self.safe(d.team, home)
             self.retry_failed()
 
             # ---- requests from the phone page ----
@@ -619,8 +652,11 @@ class Engine:
                     win_kind = "win_short" if ts["win"] == "short" else "win"
                     self.use(home)
                     standby = False
+                    look = bool(self.cfg.get("game_look", True))
                     if mode == "wins":
                         log(f"game day: {g['team']} vs {g['opp']} (lights only if they win)")
+                    elif not look:
+                        log(f"game day: {g['team']} vs {g['opp']}, the lights stay as they are until something happens")
                     elif self.limelight_on():
                         standby = True
                         log(f"game day: {g['team']} vs {g['opp']}, waiting for the Limelight show to finish")
@@ -737,6 +773,24 @@ class Engine:
                 elif not game_id:
                     self.status["game"] = g
 
+            # ---- "During the game" switched on the Celebrations page mid-game ----
+            want = bool(self.cfg.get("game_look", True))
+            if game_id and mode == "all" and look != want:
+                look = want
+                if not look:
+                    log("the team look is off: lights back to how they were")
+                    standby = False
+                    self.release()
+                elif self.limelight_on():
+                    standby = True
+                else:
+                    log("the team look is on: team colours")
+                    self.fade_out()
+                    self.apply_quiet(0)
+                    self.take_over(ids=ids)
+                    for d in self.scenes:
+                        self.safe(d.team, home)
+
             # ---- no game: theme or idle ----
             if game_id is None:
                 for d in self.devices:   # left over from a game that ended while we were restarting
@@ -750,15 +804,21 @@ class Engine:
                 time.sleep(1)
                 continue
 
-            # ---- game on, but this team only gets a win celebration: carry on as if idle ----
-            if mode == "wins":
+            # ---- game on, but this team only gets a win celebration, or the team look is off: the lights stay
+            # as they are (or run the theme) and are taken only while a celebration plays ----
+            if mode == "wins" or not look:
                 if queue and queue[0][0] <= now:
                     item = queue.pop(0); _, k = item
-                    if k in BALL:   # the game's over: who has the ball doesn't matter any more
+                    ends = k in ("win", "win_short") or (k == "loss" and mode == "all")
+                    if k in BALL:   # no lights show who has it now; the Game page still does
                         tests.discard(item)
+                        if mode == "all":
+                            self.possession("them" if k.startswith("opp_") else "us", opp_pal if k.startswith("opp_") else home)
                         continue
+                    if ends and item not in tests:
+                        self.possession(None, None)
                     if item not in tests and (self.switched_off(league, k) or self.hold(k)):
-                        if k in ("win", "win_short"):
+                        if ends:
                             game_id, self.status["game"] = None, None
                         continue
                     tests.discard(item)
@@ -768,7 +828,7 @@ class Engine:
                         self.safe(d.team, home)
                     self.settle(self.play(league, k, opp_pal if k.startswith("opp_") else home, home))
                     self.release(pixels=not self.theme["on"])
-                    if k in ("win", "win_short"):   # (anything else was a test button)
+                    if ends:   # (in wins mode, anything else was a test button)
                         game_id, self.status["game"] = None, None
                     continue
                 if not self.theme_tick():

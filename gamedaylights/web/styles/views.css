@@ -187,7 +187,7 @@
 .lt-area-head .h3 { flex: 1; min-width: 0; }
 .lt-rows { display: flex; flex-direction: column; }
 .lt-row {
-  display: grid; grid-template-columns: 20px 26px minmax(0, 1fr) auto minmax(0, auto) 32px; align-items: center; gap: 14px;
+  display: grid; grid-template-columns: 20px 26px minmax(0, 1fr) auto 32px; align-items: center; gap: 14px;
   padding: 10px 12px 10px 16px; border-top: 1px solid var(--line); min-height: 58px;
   transition: background var(--t-fast);
 }
@@ -200,7 +200,6 @@
 .lt-meta .mono { overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; color: var(--text-3); }
 .lt-meta .sep { color: var(--text-4); }
 .lt-tags { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
-.lt-role { display: flex; justify-content: flex-end; min-width: 0; }
 .lt-row .btn-icon svg { color: var(--text-3); }
 .lt-row .btn-icon:hover svg { color: var(--text); }
 .blinking svg { animation: blink .3s steps(2) 4; color: var(--accent) !important; }
@@ -218,6 +217,12 @@
 .tray-item .btn { width: 28px; height: 28px; opacity: .5; }
 .tray-item:hover .btn { opacity: 1; }
 .tray-empty { padding: 8px 0 2px; }
+.tray-next { display: flex; gap: 10px; align-items: flex-start; margin: 12px 0 4px; padding: 12px; border-radius: var(--r-md);
+  background: var(--surface-2); border: 1px solid var(--line); font-size: var(--fs-sm); }
+.tray-next > svg { flex: none; margin-top: 2px; color: var(--accent); }
+.tray-next > div { display: grid; gap: 3px; }
+.tray-next b { font-weight: 600; }
+.tray-next .hint { margin: 0; }
 .tray-foot { padding: 10px 12px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 
 /* roles: a mark per role (the team's two colours, or a bolt for lights left as they are), the menu on a light,
@@ -278,8 +283,6 @@
 @media (max-width: 860px) {
   .lt-row { grid-template-columns: 20px 26px minmax(0, 1fr) 32px; row-gap: 8px; }
   .lt-tags { display: none; }
-  .lt-role { grid-column: 3 / 4; justify-content: flex-start; }
-  .lt-role:empty { display: none; }
 }
 @media (max-width: 720px) {
   .lt-bar { bottom: calc(76px + var(--safe-b)); }
@@ -586,7 +589,7 @@
 .cb-tab[aria-selected="true"]::after { background: var(--accent); }
 .cb-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 8px; }
 .cb-tab svg { color: var(--text-3); }
-.cb-tab.lib { margin-left: auto; }
+.cb-tab.right { margin-left: auto; }
 .cb-tab-n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--surface-3); color: var(--text-3); font-size: 11px; font-weight: 600;
   display: inline-flex; align-items: center; justify-content: center; }
 .cb-tab[aria-selected="true"] .cb-tab-n { color: var(--text-2); }
@@ -626,6 +629,35 @@
 .cb-fill { position: absolute; top: 0; bottom: 0; display: flex; flex-direction: column; overflow: hidden; }
 .cb-fill > span { flex: 1; }
 .cb-fill > span + span { box-shadow: 0 -1px 0 rgba(0, 0, 0, .45); }
+
+/* "During the game", at the top of Every game */
+.cb-look { background: linear-gradient(90deg, var(--accent-soft), transparent 60%); }
+.cb-look.off { background: none; }
+.cb-look .cb-m-text { grid-column: 2 / 5; }
+.cb-look .cb-m-sub { white-space: normal; line-height: 1.45; }
+.cb-look-who { grid-column: 5 / -1; justify-self: end; color: var(--text-2); }
+
+/* who does what: your lights, role by role */
+.cb-who { display: grid; gap: 16px; }
+.cb-who-head { align-items: flex-end; margin-bottom: 0; }
+.cb-who-head .titles { flex: 1 1 320px; display: grid; gap: 4px; min-width: 0; }
+.cb-who-head .hint { margin: 0; max-width: 640px; }
+.cb-who-head .actions { display: flex; gap: 8px; }
+.cb-who-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; align-items: start; }
+.cb-role { padding: 0; overflow: hidden; }
+.cb-role-head { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+.cb-role-head .role-icon { margin-top: 1px; }
+.cb-role-head .titles { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.cb-role-head .titles b { font-weight: 600; }
+.cb-role-head .hint { margin: 0; font-size: 12px; line-height: 1.45; }
+.cb-role-head .num { flex: none; margin-top: 2px; }
+.cb-role-lights { display: flex; flex-direction: column; }
+.cb-who-row { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 52px; padding: 8px 12px 8px 16px; }
+.cb-who-row + .cb-who-row { border-top: 1px solid var(--line); }
+.cb-who-name { display: grid; gap: 1px; min-width: 0; }
+.cb-who-name .ellipsis { font-weight: 540; }
+.cb-who-row .role-pick { max-width: 190px; }
+.cb-role-empty { margin: 0; padding: 14px 16px; }
 
 /* the library: yours, then the built-in ones */
 .cb-lib { display: grid; gap: 28px; }
@@ -850,13 +882,15 @@ span.cb-fold { cursor: default; }
   .cb-m-mini { display: none; }
   .cb-m-head .c-plays { grid-column: 3; }
   .cb-m-head .c-lights { grid-column: 4; }
+  .cb-look .cb-m-text { grid-column: 2 / 4; }
+  .cb-look-who { grid-column: 4 / -1; }
   .cb-insp { position: static; }
 }
 @media (max-width: 720px) {
   .cb-page .page-head .actions { width: 100%; flex-wrap: wrap; }
   .cb-tabs { margin-left: -16px; margin-right: -16px; padding: 0 16px; }
   .cb-tab { padding: 0 11px; }
-  .cb-tab.lib { margin-left: 0; }
+  .cb-tab.right { margin-left: 0; }
   .cb-sport-head { flex-wrap: wrap; align-items: flex-start; gap: 4px 12px; }
   .cb-m-head { display: none; }
   .cb-moment { grid-template-columns: 36px minmax(0, 1fr) 32px 32px; grid-template-areas: "sw text edit try" ". pick lights lights"; gap: 10px; }
@@ -867,6 +901,11 @@ span.cb-fold { cursor: default; }
   .cb-moment .cb-lights { grid-area: lights; height: 36px; }
   .cb-moment .cb-m-edit { grid-area: edit; }
   .cb-moment .cb-m-try { grid-area: try; }
+  .cb-look { grid-template-areas: "sw text text text" ". who who who"; }
+  .cb-look .cb-m-text { grid-area: text; grid-column: auto; }
+  .cb-look-who { grid-area: who; grid-column: auto; justify-self: start; margin-left: -10px; }
+  .cb-who-grid { grid-template-columns: minmax(0, 1fr); }
+  .cb-who-head .actions { width: 100%; }
   .cb-ed-head { gap: 8px; }
   .cb-ed-title { border-left: 0; padding-left: 0; margin-left: 0; flex: 1 1 100%; order: 2; }
   .cb-back { order: 1; }
