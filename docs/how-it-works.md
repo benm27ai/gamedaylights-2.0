@@ -194,7 +194,7 @@ teams have hand-tuned colours in `colors.py`. Pull requests that tune more teams
 | Baseball: run | Field-goal pulses | 6 s (5 s) | Glow |
 | Baseball: home run | Ball climbs the tree, then a burst | 10 s (8 s) | Swell |
 | Baseball: grand slam | Touchdown burst | 15 s (12 s) | Swell |
-| Their scores (if on for that game) | The same as ours, in their colours | as above | Glow for a big one, Nod for the rest |
+| Their scores (if on for that sport) | The same as ours, in their colours | as above | Glow for a big one, Nod for the rest |
 | Win | Victory spiral with sparkles | 2 min (10 s if short) | Victory, repeated |
 | Loss | Fade out | 8 s | Fade out |
 
@@ -204,7 +204,7 @@ to 1st from a later down, or it's 1st down again with a fresh distance (a long g
 penalty that gives a new set). A penalty that keeps the same set changes the distance by exactly the
 yards it moves the ball (1st & 20 after holding, 1st & 5 after offside), so it doesn't count; nor do
 interceptions, fumbles, punts and kickoffs. It's timed to the TV the same way a score is. On by default;
-**Teams > Every game > First downs** turns it off.
+the **First down** switch on the Celebrations page's Football tab turns it off.
 
 **Who has the ball** (football) comes from the same down-and-distance reading: when it changes hands
 (a drive starts, a turnover), lights in a **Who has the ball** role change to the colours of the team that
@@ -219,12 +219,12 @@ has the ball.
 
 **Their scores.** Each kind of score of theirs is a moment of its own (`football:opp_td`,
 `hockey:opp_goal`, `basketball:opp_run` ...), with its own celebration, lights and switch, played in their
-colours and a little shorter. Whether they play at all is set per team of yours (`opp` in that team's
-settings, the switches in the Their team part of each sport's tab): their scores in a Titans game can
-play while those in a Bills game don't. A team you haven't set follows `celebrate_opp`, the old
-setting for every game. When the other team is one of yours too, its scores always play. Settings from
-before 2.0.0b10 had one "Their score" moment (`opp`); its celebration and lights are copied to each of
-these when the app starts.
+colours and a little shorter. Whether they play at all is set for the whole sport (`opp` in that sport's
+settings, the switch at the top of Their team on its tab): on, their scores play in every one of your
+teams' games in that sport. A sport you haven't set follows `celebrate_opp`, the old setting for every
+game. When the other team is one of yours too, its scores always play. Settings from before 2.0.0b10 had
+one "Their score" moment (`opp`); its celebration and lights are copied to each of these when the app
+starts.
 
 ### Celebrations on Home Assistant lights
 
@@ -261,14 +261,17 @@ and nothing follows, the light goes off (or back) over 0.4 s, if there are at le
 block. A lane with no blocks at all leaves its lights alone whichever you pick, which is how a light sits
 a celebration out: the crossed-out eye on a light's row gives it an empty lane of its own.
 
-**Celebrations** in the sidebar has a tab for each sport you follow, then **Every game** (win, loss) and
-the **Library**. A sport's tab has three parts: **The game** (the start, flags, and in football who has the
-ball), **Your team** (each kind of score, first downs) and **Their team** (each kind of score of theirs,
-with a switch for each of your teams in that sport). Each moment has a switch: off, nothing plays for it
-and the lights carry on as they were (the engine skips it, and logs why; the test buttons still play it).
-First downs and flags also follow their switches on the Teams page, and the two stay in step: switch on a
-challenge flag and the Teams page's flag switch comes on with it, while the penalty flag stays off. The
-moments switched off are kept in `moments_off`. Each moment's **Lights** button says which lights join in
+**Celebrations** in the sidebar has a tab for each sport you follow, then **Lights** (who does what) and
+the **Library**. Everything about what the lights do is set there, sport by sport, the same for every team
+you follow in that sport; the Teams page only has who you follow, their order, how you watch them and which
+devices their games use. A sport's tab has a switch of its own and four parts: **The game** (team colours
+during the game, in football who has the ball, the start, flags), **Your team** (each kind of score, first
+downs), **Their team** (each kind of score of theirs, under one switch for the whole sport) and **The
+result** (the win, with how long it runs, and the loss; `football:win`, `hockey:loss` ...). Each moment has
+a switch: off, nothing plays for it and the lights carry on as they were (the engine skips it, and logs
+why; the test buttons still play it). The two flags share one setting (`flags`) with a switch each: switch
+on a challenge flag and `flags` comes on with it, while the penalty flag stays off. The moments switched off
+are kept in `moments_off`. Each moment's **Lights** button says which lights join in
 ("All lights", "5 of 18"); the rest stay as they are for that moment.
 
 Pick a celebration for each moment, or open any of them in the timeline editor:
@@ -281,11 +284,22 @@ Zoomed in, blocks snap to 0.05 s instead of 0.1 s. Built-in ones are saved as
 your own copy. The logic is `gamedaylights/shows.py`, with a copy in `web/app/shows.js` for the
 preview; a test checks the two agree.
 
-**During the game** (the first row of the Celebrations page's Every game tab, `game_look` in
-`config.json`): on, lights in a team-colours role wear the team's colours from `pregame_minutes` before the
+**A sport's own settings** are kept in `sports` in `config.json` (`"football": {"on": true, "look": true,
+"opp": true, "win": "full"}`; a sport not there has these, with `look` and `opp` from the old `game_look`
+and `celebrate_opp`). **The sport's switch** (`on`): off, the lights do nothing in its games, not even team
+colours, and the Game page still follows the score; switched off mid-game, the lights go back as they were
+at once. When two of your teams play at once, one in a sport that's on wins over one that's off.
+
+**Team colours during the game** (the first row of each sport's tab, `look`): on, lights in a team-colours role wear the team's colours from `pregame_minutes` before the
 start to the end, and lights in a Who has the ball role show who has it. Off, every light stays as it is
 during the game: a celebration takes the lights it needs, plays, and gives them back as they were. Switching
 it mid-game takes effect at once.
+
+Settings from before 2.0.0b11 had these per team (`mode`, `win` and `opp` in `team_settings`, set on the
+Teams page) and the win and loss once for every sport (`win`, `loss`). When the app starts they move over:
+a sport whose teams were all "Just the win" (`mode: wins`) gets team colours off and every moment but the
+win off; its their scores are on if they were on for any of its teams; its win is short if any team's was;
+and the celebration and lights chosen for the win and the loss are copied to each sport's.
 
 **Changing your lights mid-game.** Picking or unpicking a light, or moving one to another role, makes the
 engine rebuild only the Home Assistant connection, and the new one takes over from the old (`adopt` in the

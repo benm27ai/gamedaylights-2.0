@@ -56,6 +56,22 @@ Versions before 2.0 are the original project's.
     in team colours. Quiet rooms are hatched on the light map.
   - The Game page says when a rule is holding the lights back, and when it last did. The test buttons
     always play.
+- **Celebrations are set sport by sport, all in one place** (2.0.0b11):
+  - **The Teams page no longer has celebration settings.** It's who you follow, in what order, how you
+    watch each team and which lights its games use. "On game day", "Win celebration" and the Every game
+    panel are gone; a line per sport links to its tab on the Celebrations page instead.
+  - **Each sport's tab has a switch of its own.** Off, the lights do nothing in that sport's games (the
+    Game page still follows the score), and the tab shows "Off".
+  - **Team colours during the game** is now the first row of each sport's tab, so football can wear the
+    colours all game while hockey leaves the lights alone until something happens.
+  - **One switch for their scores, for the whole sport**, at the top of Their team. It replaces the switch
+    for each of your teams.
+  - **The result** is a new part of each sport's tab: the win (with Full, 2 min or Short, 10 s) and the
+    loss. Each sport has its own, so the Every game tab is gone.
+  - Your settings move over: a team set to "Just the win" makes its sport leave the lights alone during the
+    game with only the win on (if all your teams in that sport were set that way); their scores stay on for
+    a sport if they were on for any of its teams; a short win stays short; and the celebration and lights
+    you chose for the win and the loss carry over to every sport.
 - **Your team and their team, each with their own celebrations** (2.0.0b10):
   - Each sport's tab on the Celebrations page now has three parts: **The game** (the kickoff, flags and, in
     football, who has the ball), **Your team** (each kind of score, first downs) and **Their team**.

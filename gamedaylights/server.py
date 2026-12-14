@@ -121,6 +121,12 @@ class App:
                 self.scan.update(running=False, at=time.time())
         threading.Thread(target=run, daemon=True).start()
 
+    def look_now(self, lg):
+        """Whether the lights wear team colours in this league's games (its sport is on, and its "During the
+        game" too): the Game page says "As they are" when not."""
+        sp = shows.sport(self.cfg, lg)
+        return sp["on"] and sp["look"]
+
     # ---- status for the phone page ----
     def status(self):
         e, cfg = self.engine, self.cfg
@@ -144,7 +150,7 @@ class App:
                          if e.status.get("next_game") else None, "cal": e.status["cal_msg"], "pending_taps": len(e.status["taps"]),
             "tap_label": lg.tap_label, "tap_help": lg.tap_help, "period_label": lg.period_label,
             "periods": lg.periods, "has_clock": lg.has_clock, "clock_up": lg.clock_up,
-            "theme": cfg["theme"], "theme_now": e.status["theme_now"], "themes": THEMES, "game_look": cfg["game_look"],
+            "theme": cfg["theme"], "theme_now": e.status["theme_now"], "themes": THEMES, "game_look": self.look_now(lg),
             "playing": e.status["playing"],
             "devices": [d.status() for d in e.devices],
             "ha": self.ha_status(),
@@ -179,17 +185,15 @@ class App:
                 names.update({t["key"]: t["name"] for t in LEAGUES[lid].teams()})   # (also learns their colours)
             except Exception:
                 pass
-        teams = []
+        sports = shows.sports(cfg)
         for key in cfg["teams"]:
             base, accent = colors.palette(key)["hue"]
-            name = names.get(key, key.split(":", 1)[-1])
-            pals.append({"key": key, "name": name,
+            pals.append({"key": key, "name": names.get(key, key.split(":", 1)[-1]),
                          "primary": "#%02x%02x%02x" % tuple(base), "secondary": "#%02x%02x%02x" % tuple(accent)})
-            lg, ts = LEAGUES.get(key.split(":", 1)[0]), cfg.team(key)
-            if lg:   # for the Their team switches, sport by sport
-                teams.append({"key": key, "name": name, "group": shows.FAMILY_NAMES.get(shows.family(lg), lg.sport),
-                              "opp": ts["opp"], "mode": ts["mode"],
-                              "primary": pals[-1]["primary"], "secondary": pals[-1]["secondary"]})
+            lg = LEAGUES.get(key.split(":", 1)[0])
+            for sp in sports:   # each sport's teams, with their colours
+                if lg and sp["key"] == shows.family(lg):
+                    sp.setdefault("teams", []).append(pals[-1])
         d = self.ha_device() or {}
         picks = d.get("lights") or {}
         rs = shows.roles(cfg)
@@ -198,8 +202,8 @@ class App:
                 "lights": {r["id"]: [i for i, x in picks.items() if (x if x in known else "flash") == r["id"]] for r in rs},
                 "pixels": [{"id": x["id"], "name": x.get("name") or "Twinkly"} for x in cfg["devices"]
                            if x["type"] == "twinkly" and x.get("enabled", True)],
-                "map": lightmap.get(cfg), "ha": d.get("id"), "game_look": cfg["game_look"], "pregame_minutes": cfg["pregame_minutes"],
-                "teams": teams, "ball": shows.is_on(cfg, shows.BALL_MOMENT),
+                "map": lightmap.get(cfg), "ha": d.get("id"), "pregame_minutes": cfg["pregame_minutes"],
+                "sports": sports, "ball": shows.is_on(cfg, shows.BALL_MOMENT),
                 "fx": list(shows.FX), "min_rate": shows.MIN_RATE, "max_length": shows.MAX_LENGTH}
 
     def house_rules(self, fresh=True):
@@ -404,12 +408,15 @@ def make_handler(app):
                     cfg.apply_preset(b["delay_preset"])
             elif p == "/api/delay":
                 cfg.set_delay(b.get("key") or b.get("league") or "default", b["v"])
-            elif p == "/api/team":   # per-team settings: mode, devices, watch, win, opp (their scores)
+            elif p == "/api/team":   # per-team settings: devices, watch (what the lights do is per sport: /api/sport)
                 key = b.get("key")
                 if key not in cfg["teams"]:
                     raise ValueError("not one of your teams")
-                fields = {k: b[k] for k in ("mode", "devices", "watch", "win", "opp") if k in b}
+                fields = {k: b[k] for k in ("devices", "watch") if k in b}
                 return {"team": cfg.set_team(key, **fields)}
+            elif p == "/api/sport":   # {"sport": "football", "on": bool, "look": bool, "opp": bool, "win": "full" | "short"}
+                return {"sport": shows.set_sport(cfg, str(b.get("sport") or ""),
+                                                 **{k: b[k] for k in ("on", "look", "opp", "win") if k in b})}
             elif p == "/api/celebrations":   # {"moment": "football:td", "show": "swell" | null, "on": bool, "left_out": [ids]}
                 if "on" in b:
                     shows.set_on(cfg, str(b.get("moment") or ""), bool(b["on"]))

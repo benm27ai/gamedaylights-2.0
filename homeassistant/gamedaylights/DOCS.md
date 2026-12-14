@@ -35,18 +35,24 @@ to zoom the timeline.
 **Who has the ball** (football) shows your colours while your team has the ball and the other team's while
 they do: tick the lights that show it in the row at the top of the Celebrations page's Football tab.
 
-The **Celebrations** page has a tab for each sport you follow, then **Every game**, **Lights** and the
-**Library**. A sport's tab has **The game** (kickoff, flags, who has the ball), **Your team** and **Their
-team**: each kind of score of theirs has its own celebration, lights and switch, and a switch for each of
-your teams says whose games their scores play in (on for the Titans, off for the Bills, say). Each moment
-has a switch: off, nothing plays for it and the lights carry on as they were, and its **Lights** button
-picks which lights join in.
-**During the game**, at the top of Every game, is the game-long look: on, team-colour lights wear your
-team's colours from an hour before the start to the end; off, every light stays as it is until a
-celebration plays.
+The **Celebrations** page is where you set what the lights do, sport by sport: a tab for each sport you
+follow, then **Lights** and the **Library**. Whatever you set on a sport's tab goes for every team you
+follow in it. The tab has a switch of its own (off, the lights do nothing in that sport's games), then
+**The game** (team colours during the game, kickoff, flags, who has the ball), **Your team**, **Their
+team** (each kind of score of theirs has its own celebration, lights and switch, with one switch for their
+scores in the whole sport) and **The result** (the win, full or short, and the loss). Each moment has a
+switch: off, nothing plays for it and the lights carry on as they were, and its **Lights** button picks
+which lights join in.
+**Team colours during the game**, the first row of each sport's tab, is the game-long look: on,
+team-colour lights wear your team's colours from an hour before the start to the end; off, every light
+stays as it is until a celebration plays. So football can be colours all game while hockey only lights up
+for goals and the win.
+
+The **Teams** page is who you follow, in what order (when two play at once, the higher one wins), how you
+watch each one (its TV delay) and, if you have more than one device, which of them its games use.
 
 Football teams get a short, calm celebration on each of their first downs (**Chains**). Change it on the
-Celebrations page, or switch first downs off there or in **Teams > Every game**.
+Celebrations page, or switch first downs off there.
 
 Groups are hidden in the light picker by default, so no bulb is driven twice (once on its own and once
 through a group); turn on **Groups** to pick them. Switches (a plug with a goal lamp on it, say) are

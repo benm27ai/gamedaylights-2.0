@@ -31,7 +31,7 @@ def main(argv=None):
         return
     cfg, state = Config(), State()
     if shows.migrate(cfg):
-        log("settings: their scores now have a celebration of their own for each sport and kind of score")
+        log("settings: moved to sport by sport: team colours, their scores and the win are set for each sport now")
     engine = Engine(cfg, state)
     if cmd == "test":
         lid, _, kind = (argv[1] if len(argv) > 1 else "nfl:td").partition(":")

@@ -25,7 +25,7 @@ DEFAULT_CONFIG = {
     "setup_done": False,
     "devices": [],          # see drivers/__init__.py for each type's fields
     "teams": [],            # "league:ABBR", priority order (first wins when two play at once)
-    "celebrate_opp": True,  # their scores play for a team you haven't set either way (team settings "opp")
+    "celebrate_opp": True,  # their scores play, in a sport you haven't set either way ("sports" opp)
     "viz": "glow",          # music visualizer style: effects.VISUALIZERS
     "viz_album": True,      # AirPlay music: colours from the album cover
     "flags": False,         # football: a yellow flag effect for penalties, red for coach's challenges
@@ -39,13 +39,15 @@ DEFAULT_CONFIG = {
         "team": {},         # team key -> {category: sound}: e.g. your team's own goal horn (an upload)
     },
     "pregame_minutes": 60,
-    "game_look": True,      # "During the game": team-colour lights wear the colours from pregame_minutes before
-                            # the start to the end; off: every light stays as it is until a celebration plays
+    "game_look": True,      # "During the game", in a sport you haven't set either way ("sports" look): team-colour
+                            # lights wear the colours from pregame_minutes before the start to the end; off: every
+                            # light stays as it is until a celebration plays
+    "sports": {},           # sport ("football" ...) -> what the lights do in its games: shows.SPORT_DEFAULTS
     "after_win_hours": 2,
     "delay_preset": None,
     "delay": {"default": 40.0},   # per team ("nfl:CIN": 8.0) or league ("nhl": 41.0) once set, else default
-    "team_settings": {},    # team key -> overrides of TEAM_DEFAULTS
-    "celebrations": {},     # moment ("football:td", "football:opp_td", "win" ...) -> show id; missing = shows.default_for
+    "team_settings": {},    # team key -> overrides of TEAM_DEFAULTS (what the lights do is set per sport: "sports")
+    "celebrations": {},     # moment ("football:td", "football:opp_td", "football:win" ...) -> show id; missing = shows.default_for
     "shows": [],            # celebrations you made in the timeline editor (see shows.py)
     "roles": [],            # your own light roles: [{"id": "r_...", "name", "game": "team" | "asis"}] (shows.py)
     "left_out": {},         # moment -> lights (entity / device ids) that sit it out; missing = every light joins in
@@ -56,11 +58,8 @@ DEFAULT_CONFIG = {
 }
 
 TEAM_DEFAULTS = {
-    "mode": "all",      # "all": team colours all game + every score | "wins": just a win celebration at the end
     "devices": None,    # device ids that play this team's games; None = all
     "watch": None,      # delay preset for this team (e.g. antenna for one team, streaming for another)
-    "win": "full",      # "full": 2-minute victory show | "short": a 10-second one
-    "opp": None,        # their scores play in this team's games (Celebrations › Their team); None = celebrate_opp
 }
 
 DEFAULT_STATE = {
@@ -142,22 +141,13 @@ class Config(Store):
 
     def team(self, key):
         s = dict(TEAM_DEFAULTS)
-        s.update(self.data.get("team_settings", {}).get(key, {}))
-        if s["opp"] is None:
-            s["opp"] = bool(self.data.get("celebrate_opp", True))
+        s.update({k: v for k, v in self.data.get("team_settings", {}).get(key, {}).items() if k in TEAM_DEFAULTS})
         return s
 
     def set_team(self, key, **kw):
-        """Change a team's settings (validated). Setting `watch` also sets that team's delay; `opp`: whether
-        the other team's scores play in this team's games."""
+        """Change a team's settings (validated). Setting `watch` also sets that team's delay."""
         with self.lock:
             ts = self.data.setdefault("team_settings", {}).setdefault(key, {})
-            if kw.get("mode") in ("all", "wins"):
-                ts["mode"] = kw["mode"]
-            if kw.get("win") in ("full", "short"):
-                ts["win"] = kw["win"]
-            if isinstance(kw.get("opp"), bool):
-                ts["opp"] = kw["opp"]
             if "devices" in kw:
                 ts["devices"] = [str(x) for x in kw["devices"]] if kw["devices"] else None
             if "watch" in kw:

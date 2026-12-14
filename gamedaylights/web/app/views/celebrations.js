@@ -67,6 +67,7 @@ export function render(root, {params, go}) {
     } catch (e) {
       data = {moments: [], shows: [], palettes: [], roles: S.BUILTIN_ROLES, lights: {team: [], flash: []}, error: e.message};
     }
+    data.sports ||= [];
     data.roles ||= S.BUILTIN_ROLES;
     data.pixels ||= [];
     data.map ||= {rooms: {}, pins: {}};
@@ -150,8 +151,8 @@ export function render(root, {params, go}) {
     h('optgroup', {label: 'Built in'}, built.map(opt)));
   }
 
-  // A tab per sport you follow, then "Every game", then who does what (your lights' roles) and the library of
-  // celebrations. Each moment has a switch: off, nothing plays for it and the lights carry on as they were.
+  // A tab per sport you follow, then who does what (your lights' roles) and the library of celebrations. A sport
+  // has a switch of its own, and each of its moments one: off, nothing plays and the lights carry on as they were.
   let tab = localStorage.getItem('gdl.cb.tab') || '';
   const LIB = 'library', WHO = 'lights';
   const tabId = (id) => 'cb-tab-' + id.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -164,7 +165,7 @@ export function render(root, {params, go}) {
       if (!g) groups.push(g = {name: m.group, items: []});
       g.items.push(m);
     }
-    const tabs = [...groups.map((g) => ({id: g.name, name: g.name, g})), {id: WHO, name: 'Lights'}, {id: LIB, name: 'Library'}];
+    const tabs = [...groups.map((g) => ({id: g.name, name: g.name, g, sp: sportOf(g)})), {id: WHO, name: 'Lights'}, {id: LIB, name: 'Library'}];
     const cur = tabs.find((t) => t.id === tab) || tabs[0];
     const pick = (id) => {
       tab = id;
@@ -181,10 +182,10 @@ export function render(root, {params, go}) {
       pick(tabs[(to + tabs.length) % tabs.length].id);
     }});
     const drawTabs = () => mount(tabBar, tabs.map((t) => {
-      const n = t.g?.items.length, on = t.g?.items.filter((m) => m.on).length;
-      const count = t.g ? (on < n ? `${on}/${n}` : null) : t.id === WHO ? String(allLights().length) : String(data.shows.filter((s) => s.id !== 'none').length);
-      return h('button', {type: 'button', role: 'tab', id: tabId(t.id), class: ['cb-tab', t.id === WHO && 'right'], 'aria-selected': String(t === cur),
-        'aria-controls': 'cb-tabpanel', tabindex: t === cur ? '0' : '-1', title: t.g && on < n ? `${on} of ${n} moments on` : null, onClick: () => pick(t.id)},
+      const n = t.g?.items.length, on = t.g?.items.filter((m) => m.on).length, off = t.sp && !t.sp.on;
+      const count = off ? 'Off' : t.g ? (on < n ? `${on}/${n}` : null) : t.id === WHO ? String(allLights().length) : String(data.shows.filter((s) => s.id !== 'none').length);
+      return h('button', {type: 'button', role: 'tab', id: tabId(t.id), class: ['cb-tab', t.id === WHO && 'right', off && 'off'], 'aria-selected': String(t === cur),
+        'aria-controls': 'cb-tabpanel', tabindex: t === cur ? '0' : '-1', title: off ? `${t.name} is off` : t.g && on < n ? `${on} of ${n} moments on` : null, onClick: () => pick(t.id)},
       t.g ? null : icon(t.id === WHO ? 'bulb' : 'layers', 15), h('span', null, t.name), count ? h('span', {class: 'cb-tab-n num'}, count) : null);
     }));
     drawTabs();
@@ -195,7 +196,7 @@ export function render(root, {params, go}) {
         h('div', {class: 'titles'},
           h('div', {class: 'eyebrow'}, 'What the lights do'),
           h('h1', {class: 'h1'}, 'Celebrations'),
-          h('p', {class: 'prose small'}, 'Pick what plays for each moment, or switch a moment off. Every change fades on the bulb itself, and nothing flashes faster than about once a second.')),
+          h('p', {class: 'prose small'}, 'What the lights do, sport by sport: switch a sport on or off, pick what plays for each moment, and which lights join in. Every change fades on the bulb itself, and nothing flashes faster than about once a second.')),
         h('div', {class: 'actions'}, palPicker(),
           h('a', {class: 'btn btn-primary', href: '#/celebrations/new'}, icon('plus', 16, 2), 'New celebration'))),
       data.error ? h('div', {class: 'notice bad', style: 'margin-bottom:16px'}, icon('alert', 16), h('div', null, data.error)) : null,
@@ -208,23 +209,41 @@ export function render(root, {params, go}) {
           h('div', null, 'Follow a team to pick what plays when it scores. ', h('a', {href: '#/teams'}, 'Your teams'), '.')) : null)));
   }
 
+  /** A sport's settings (shows.sport): on, look (team colours during the game), opp (their scores), win. */
+  const sportOf = (g) => {
+    let sp = data.sports.find((x) => x.name === g.name);
+    if (!sp) data.sports.push(sp = {key: g.items[0]?.key.split(':')[0], name: g.name, on: true, look: true, opp: true, win: 'full', teams: []});
+    return sp;
+  };
+
   /**
-   * One sport's moments, in three parts: the game's own (who has the ball, the start, flags), your team's (each
-   * kind of score, first downs) and theirs (each kind of score, with a switch per team of yours for whose games
-   * they play in). Each moment: a switch, what plays, which lights join in, open it on the timeline, try it.
+   * One sport, with its own switch (off: the lights do nothing in its games) and four parts: the game (team
+   * colours during it, who has the ball, the start, flags), your team (each kind of score, first downs), their
+   * team (each kind of score of theirs, under one switch) and the result (the win, how long it runs, the loss).
+   * Each moment: a switch, what plays, which lights join in, open it on the timeline, try it.
    */
   function sportPanel(g, p, drawTabs, pick) {
-    const every = g.name === 'Every game';
-    const teams = (data.teams || []).filter((t) => t.group === g.name);
-    const rows = new Map();
+    const sp = sportOf(g);
+    const teams = sp.teams || [];
+    const rows = new Map(), paints = [];
+    const repaint = () => { for (const f of paints) f(); drawTabs(); };
+    async function setSport(fields) {
+      const old = {...sp};
+      Object.assign(sp, fields);
+      repaint();
+      const j = await act('sport', {sport: sp.key, ...fields});
+      Object.assign(sp, j ? j.sport : old);
+      repaint();
+    }
     const row = (m) => {
       const s = shownFor(m);
       const sub = h('span', {class: 'cb-m-sub'});
+      const win = m.key.endsWith(':win') ? seg([['full', 'Full, 2 min'], ['short', 'Short, 10 s']], sp.win, (v) => setSport({win: v}), 'seg-sm cb-win-len') : null;
       const el = h('div', {class: 'cb-moment', dataset: {key: m.key}},
         h('label', {class: 'switch cb-m-switch', title: m.on ? `On: plays a celebration for ${m.label.toLowerCase()}` : 'Off: nothing plays'},
           h('input', {type: 'checkbox', role: 'switch', checked: m.on, 'aria-label': m.label, onChange: (e) => setOn(m, e.target.checked)}),
           h('span', {class: 'track'})),
-        h('div', {class: 'cb-m-text'}, h('b', null, m.label), sub),
+        h('div', {class: 'cb-m-text'}, h('b', null, m.label), sub, win),
         h('div', {class: 'cb-m-mini', 'aria-hidden': 'true', title: s?.name}, s ? s.lanes.team.map((c) => clipFill(c, p, s.length)) : null),
         momentSelect(m),
         lightsChip(m),
@@ -242,14 +261,14 @@ export function render(root, {params, go}) {
       return el;
     };
     const countEl = h('span', {class: 'cb-sport-n hint num'});
-    const recount = () => { drawTabs(); mount(countEl, `${g.items.filter((m) => m.on).length} of ${g.items.length} on`); };
+    const recount = () => { drawTabs(); mount(countEl, `${g.items.filter((m) => m.on).length} of ${g.items.length} moments on`); };
     async function setOn(m, on) {
       m.on = on;
       rows.get(m.key)?.();
       recount();
       const j = await act('celebrations', {moment: m.key, on});
       if (!j) { m.on = !on; rows.get(m.key)?.(); recount(); return; }
-      // a flag and a challenge share one switch in the team settings, so one can bring the other along
+      // a flag and a challenge share one switch in the settings, so one can bring the other along
       for (const x of j.moments || []) {
         const y = data.moments.find((k) => k.key === x.key);
         if (y && y.on !== x.on) { y.on = x.on; rows.get(y.key)?.(); }
@@ -257,19 +276,20 @@ export function render(root, {params, go}) {
       recount();
     }
     recount();
+
+    // the sport's own switch
+    const names = teams.map((t) => t.name);
+    const games = names.length === 1 ? `${names[0]} games` : names.length === 2 ? `${names[0]} and ${names[1]} games`
+      : `${g.name.toLowerCase()} games`;
+    const master = h('input', {type: 'checkbox', role: 'switch', 'aria-label': `Lights for ${g.name.toLowerCase()} games`,
+      onChange: (e) => setSport({on: e.target.checked})});
+    const masterText = h('span', {class: 'text'});
+    const offNote = h('div', {class: 'cb-sport-off'});
     const colHead = h('div', {class: 'cb-m-head', 'aria-hidden': 'true'}, h('span', {class: 'c-moment'}, 'Moment'), h('span', {class: 'c-plays'}, 'Celebration'),
       allLights().length ? h('span', {class: 'c-lights'}, 'Lights') : null);
-    const head = (title, hint) => h('div', {class: 'cb-sport-head'},
-      h('div', {class: 'titles'}, h('div', {class: 'h2'}, title), h('p', {class: 'hint'}, hint)), countEl);
-    if (every) {
-      return h('section', {class: 'panel cb-sport'}, head('Every game', 'Whatever the sport, for every team you follow.'),
-        colHead, h('div', {class: 'cb-moment-list'}, lookRow(pick), g.items.map(row)));
-    }
 
     const side = (s) => g.items.filter((m) => (m.side || 'us') === s);
     const football = g.items.find((m) => m.key.startsWith('football:'));
-    const names = teams.map((t) => t.name);
-    const who = names.length === 1 ? names[0] : names.length === 2 ? `${names[0]} or ${names[1]}` : names.length ? `one of your ${names.length} ${g.name.toLowerCase()} teams` : 'your team';
     const sec = (cls, ic, title, hint, extra, body) => h('div', {class: ['cb-sec', cls]},
       h('div', {class: 'cb-sec-head'},
         h('span', {class: 'cb-sec-ic', 'aria-hidden': 'true'}, ic),
@@ -277,50 +297,48 @@ export function render(root, {params, go}) {
       h('div', {class: 'cb-moment-list'}, body));
     const tp = teams[0] || p;   // this sport's first team's colours
     const ours = h('span', {class: 'cb-sec-pal'}, h('i', {style: {background: tp.primary}}), h('i', {style: {background: tp.secondary}}));
-    const game = side('game');
-    return h('section', {class: 'panel cb-sport'},
-      head(g.name, `When one of your ${g.name.toLowerCase()} teams plays. Your team’s scores and theirs each have their own celebration, lights and switch.`),
+    const panel = h('section', {class: 'panel cb-sport'},
+      h('div', {class: 'cb-sport-head'},
+        h('div', {class: 'titles'}, h('div', {class: 'h2'}, g.name),
+          h('p', {class: 'hint'}, `What the lights do in ${games}. Set here for the whole sport, whichever of your teams is playing.`)),
+        h('div', {class: 'cb-sport-side'},
+          h('label', {class: 'switch cb-sport-switch'}, master, h('span', {class: 'track'}), masterText), countEl)),
+      offNote,
       colHead,
-      game.length || football ? sec('cb-sec-game', icon('clock', 15), 'The game', football ? 'Either team: who has the ball, the kickoff and flags.' : 'The start of the game.', null,
-        [football ? ballRow(football.try.league) : null, game.map(row)]) : null,
-      sec('cb-sec-us', ours, 'Your team', `When ${who} does it: the full show, in your colours.`, null, side('us').map(row)),
-      side('them').length ? theirSection(sec, side('them').map(row), teams) : null);
+      sec('cb-sec-game', icon('clock', 15), 'The game', football ? 'Either team: team colours, who has the ball, the kickoff and flags.' : 'Either team: team colours and the start.', null,
+        [lookRow(sp, setSport, paints, pick), football ? ballRow(football.try.league, sp, paints) : null, side('game').map(row)]),
+      sec('cb-sec-us', ours, 'Your team', 'When your team does it: the full show, in your colours.', null, side('us').map(row)),
+      side('them').length ? theirSection(sec, side('them').map(row), sp, setSport, paints) : null,
+      side('end').length ? sec('cb-sec-end', icon('trophy', 15), 'The result', 'At the final whistle, once it’s on your TV.', null, side('end').map(row)) : null);
+    paints.push(() => {
+      master.checked = sp.on;
+      panel.classList.toggle('sport-off', !sp.on);
+      mount(masterText, sp.on ? 'On' : 'Off');
+      mount(offNote, sp.on ? null : [icon('info', 16), h('div', null, h('b', null, `${g.name} is off. `),
+        `The lights stay as they are in ${games}: nothing below plays. The Game page still follows the score.`)]);
+    });
+    repaint();
+    return panel;
   }
 
-  /** Their team: each kind of score of theirs, and which of your teams' games they play in. */
-  function theirSection(sec, list, teams) {
-    const chips = h('div', {class: 'cb-teams', role: 'group', 'aria-label': 'Their scores play in these games'});
+  /** Their team: each kind of score of theirs, with one switch for the whole sport. */
+  function theirSection(sec, list, sp, setSport, paints) {
+    const input = h('input', {type: 'checkbox', role: 'switch', 'aria-label': 'Their scores', onChange: (e) => setSport({opp: e.target.checked})});
+    const label = h('span', {class: 'text'});
     const note = h('p', {class: 'cb-sec-note hint'});
-    let el = null;
-    const playsIn = (t) => t.opp && t.mode !== 'wins';
-    const paint = () => {
-      mount(chips, teams.length ? h('span', {class: 'cb-teams-label faint xs'}, 'In games of') : null, teams.map((t) => {
-        const wins = t.mode === 'wins';
-        return h('button', {type: 'button', class: 'cb-team', 'aria-pressed': String(playsIn(t)), disabled: wins,
-          title: wins ? `${t.name}: just the win (Teams page), so no scores play in their games` : playsIn(t) ? `On: their scores play when ${t.name} play. Tap to switch off.` : `Off for ${t.name}’s games. Tap to switch on.`,
-          onClick: async () => {
-            t.opp = !t.opp;
-            paint();
-            const j = await act('team', {key: t.key, opp: t.opp});
-            if (!j) { t.opp = !t.opp; paint(); }
-          }},
-        h('span', {class: 'cb-team-pal', 'aria-hidden': 'true'}, h('i', {style: {background: t.primary}}), h('i', {style: {background: t.secondary}})),
-        h('span', {class: 'ellipsis'}, t.name), h('span', {class: 'cb-team-state', 'aria-hidden': 'true'}, icon(playsIn(t) ? 'check' : 'x', 12, 2.6)));
-      }));
-      const none = teams.length > 0 && !teams.some(playsIn);
-      el?.classList.toggle('none', none);
-      const wins = teams.every((t) => t.mode === 'wins');
-      mount(note, !none ? null : wins
-        ? `${teams.length === 1 ? teams[0].name + ' gets' : 'These teams get'} just the win (Teams page), so no scores play in their games.`
-        : 'Off for every team’s games: nothing plays when the other team scores. Switch a team on above.');
-    };
-    el = sec('cb-sec-them', icon('users', 15), 'Their team', 'When the other team scores: a shorter show, in their colours.', chips, [note, list]);
-    paint();
+    const el = sec('cb-sec-them', icon('users', 15), 'Their team', 'When the other team scores: a shorter show, in their colours.',
+      h('label', {class: 'switch cb-them-switch'}, input, h('span', {class: 'track'}), label), [note, list]);
+    paints.push(() => {
+      input.checked = sp.opp;
+      mount(label, sp.opp ? 'On' : 'Off');
+      el.classList.toggle('none', !sp.opp);
+      mount(note, sp.opp ? null : `Off: nothing plays when the other team scores, in any ${sp.name.toLowerCase()} game.`);
+    });
     return el;
   }
 
   /** Football: the lights that show who has the ball (your colours while you have it, theirs while they do). */
-  function ballRow(league) {
+  function ballRow(league, sp, paints) {
     const ballIds = () => data.roles.filter((r) => r.game === 'ball').flatMap((r) => data.lights[r.id] || []);
     const sub = h('span', {class: 'cb-m-sub'});
     const chip = h('button', {class: 'btn btn-ghost btn-sm cb-lights', onClick: () => openBall()});
@@ -345,13 +363,13 @@ export function render(root, {params, go}) {
       const what = ids.length === 1 ? nameOf(ids[0]) : plural(ids.length, 'light');
       mount(sub, !on ? `Off · ${ids.length ? what + ' stay' + (ids.length === 1 ? 's' : '') : 'the lights stay'} in your team’s colours`
         : !ids.length ? 'Pick a light to show it: your colours while you have the ball, theirs while they do.'
-        : data.game_look === false ? `${what}: needs “During the game” on (Every game tab)`
+        : !sp.look ? `${what}: needs Team colours during the game, above`
         : `${what} ${ids.length === 1 ? 'wears' : 'wear'} your colours while you have the ball, theirs while they do.`);
       mount(chip, icon('ball', 15), h('span', {class: 'num'}, ids.length ? plural(ids.length, 'light') : 'Pick'));
       chip.classList.toggle('some', !ids.length && on);
       chip.title = ids.length ? 'Change which lights show who has the ball' : 'Pick the lights that show who has the ball';
     };
-    paint();
+    paints.push(paint);
     return el;
   }
 
@@ -419,30 +437,22 @@ export function render(root, {params, go}) {
         icon('play', 15), 'Try it on my lights'), h('span', {class: 'spacer'}), h('button', {class: 'btn btn-primary', onClick: () => s.close()}, 'Done')]);
   }
 
-  /** "During the game": team-colour lights wear the team's colours all game, or every light stays as it is
-   * until a celebration plays (cfg game_look). */
-  function lookRow(pick) {
+  /** Team colours during the game, for one sport: lights in a team-colours role wear the team's colours all
+   * game, or every light stays as it is until a celebration plays (the sport's "look"). */
+  function lookRow(sp, setSport, paints, pick) {
     const sub = h('span', {class: 'cb-m-sub'});
-    const input = h('input', {type: 'checkbox', role: 'switch', 'aria-label': 'During the game: team colours', onChange: async (e) => {
-      const v = e.target.checked;
-      data.game_look = v;
-      paint();
-      const j = await act('settings', {game_look: v});
-      if (!j) { data.game_look = !v; paint(); }
-    }});
+    const input = h('input', {type: 'checkbox', role: 'switch', 'aria-label': 'Team colours during the game', onChange: (e) => setSport({look: e.target.checked})});
     const el = h('div', {class: 'cb-moment cb-look'},
       h('label', {class: 'switch cb-m-switch'}, input, h('span', {class: 'track'})),
-      h('div', {class: 'cb-m-text'}, h('b', null, 'During the game'), sub),
+      h('div', {class: 'cb-m-text'}, h('b', null, 'Team colours during the game'), sub),
       h('button', {type: 'button', class: 'btn btn-ghost btn-sm cb-look-who', onClick: () => pick(WHO)}, icon('bulb', 15), 'Who does what'));
-    const paint = () => {
-      const on = data.game_look !== false;
-      input.checked = on;
-      el.classList.toggle('off', !on);
-      mount(sub, on
+    paints.push(() => {
+      input.checked = sp.look;
+      el.classList.toggle('off', !sp.look);
+      mount(sub, sp.look
         ? `Lights in a team-colours role wear your team’s colours from ${data.pregame_minutes ?? 60} minutes before the start to the end. The rest stay as they are.`
         : 'Off: every light stays as it is until a celebration plays, then goes back to how it was.');
-    };
-    paint();
+    });
     return el;
   }
 
@@ -667,8 +677,7 @@ export function render(root, {params, go}) {
 
     const s = sheet(`Lights for ${m.label.toLowerCase()}`,
       h('div', {class: 'cb-lo'},
-        h('p', {class: 'hint'}, m.group === 'Every game' ? `Which lights join in for ${m.label.toLowerCase()}.`
-          : m.side === 'them' ? `Which lights join in for ${m.label.toLowerCase()} (${m.group.toLowerCase()}).`
+        h('p', {class: 'hint'}, m.side === 'them' ? `Which lights join in for ${m.label.toLowerCase()} (${m.group.toLowerCase()}).`
           : `Which lights join in for a ${m.group.toLowerCase()} ${m.label.toLowerCase()}.`,
           ' A light that sits it out keeps doing what it was doing.'),
         summary, mapBox, list),

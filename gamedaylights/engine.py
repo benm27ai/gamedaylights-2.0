@@ -457,7 +457,9 @@ class Engine:
         pre = self.cfg["pregame_minutes"] * 60
         live = [g for g in games if g["state"] == "in" or (g["state"] == "pre" and g["start"] - now < pre)]
         live = [g for g in live if g["id"] != self.state["muted"]]
-        return sorted(live, key=lambda g: g["rank"])[0] if live else None
+        # a game in a sport that's switched off only when nothing else is on (the Game page still shows it)
+        off = lambda g: g["league"] in LEAGUES and not shows.sport(self.cfg, LEAGUES[g["league"]])["on"]
+        return sorted(live, key=lambda g: (off(g), g["rank"]))[0] if live else None
 
     def match_taps(self, game):
         """Match calibration taps to the play-by-play once ESPN has posted those plays."""
@@ -541,12 +543,13 @@ class Engine:
         log(f"ready: {len(self.devices)} device(s), watching {', '.join(self.wanted()) or 'no teams yet'}")
         queue, game_id, win_until, finished = [], None, 0, False
         prev_g, memo, home, opp_pal, league = None, {}, None, None, None
-        mode, win_kind, ids = "all", "win", None   # this game's team settings (see config.TEAM_DEFAULTS)
+        mode, win_kind, ids = "all", "win", None   # this game's sport's settings (shows.sport) and team's lights
+        # mode "all": the lights do this sport's games; "off": the sport is switched off on the Celebrations page
         pending, used_plays, next_pbp = [], set(), 0
         flagged, next_flags = set(), 0   # flag plays already handled (wallclock, kind)
         last_state, next_poll = None, 0
         standby = False   # a game is on but a Limelight show has the lights: take them when it's over
-        look = True       # this game's team look ("During the game", cfg game_look); off: as they are between moments
+        look = True       # this game's team look (the sport's "During the game"); off: as they are between moments
         tests = set()     # queued moments that came from a test button: house rules don't hold those
         while True:
             now = time.time()
@@ -658,14 +661,14 @@ class Engine:
                         pass
                     home, opp_pal = colors.palette(g["team"]), colors.palette(g["opp"])
                     self.possession(None, None)   # not known yet
-                    ts = self.cfg.team(g["team"])
-                    mode, ids = ts["mode"], (set(ts["devices"]) if ts["devices"] else None)
-                    win_kind = "win_short" if ts["win"] == "short" else "win"
+                    ts, sp = self.cfg.team(g["team"]), shows.sport(self.cfg, league)
+                    mode, ids = ("all" if sp["on"] else "off"), (set(ts["devices"]) if ts["devices"] else None)
+                    win_kind = "win_short" if sp["win"] == "short" else "win"
                     self.use(home)
                     standby = False
-                    look = bool(self.cfg.get("game_look", True))
-                    if mode == "wins":
-                        log(f"game day: {g['team']} vs {g['opp']} (lights only if they win)")
+                    look = mode == "all" and sp["look"]
+                    if mode == "off":
+                        log(f"game day: {g['team']} vs {g['opp']}, {shows.family(league)} is off: the lights stay as they are")
                     elif not look:
                         log(f"game day: {g['team']} vs {g['opp']}, the lights stay as they are until something happens")
                     elif self.limelight_on():
@@ -702,7 +705,7 @@ class Engine:
                         self.status["last_score_at"] = now
                         self.status["last_score"] = f"+{g['us'] - prev_g['us']} ({g['us']}-{g['them']})"
                     for side, k, d in league.detect(prev_g, g, memo):
-                        if mode == "wins":   # this team only gets a win celebration
+                        if mode == "off":   # the sport is switched off: nothing plays
                             continue
                         if k in BALL:   # football: the ball changed hands
                             when = now - lag + delay
@@ -716,8 +719,8 @@ class Engine:
                                     f"showing it in {when - now:.0f}s")
                                 queue.append((when, k)); queue.sort()
                             continue
-                        if side == "them" and not self.cfg.team(g["team"])["opp"] and g["opp"] not in self.wanted():
-                            log(f"{g['opp']}: {k} ({g['us']}-{g['them']}), their scores are off for {g['team']}")
+                        if side == "them" and not shows.sport(self.cfg, league)["opp"] and g["opp"] not in self.wanted():
+                            log(f"{g['opp']}: {k} ({g['us']}-{g['them']}), their scores are off for {shows.family(league)}")
                             continue
                         who = g["team"] if side == "us" else g["opp"]
                         # the scoreboard updates a few seconds after the real play; the TV shows it `delay` after it
@@ -777,9 +780,7 @@ class Engine:
                         log(f"final {g['us']}-{g['them']}: {'WIN' if won else 'draw' if g['us'] == g['them'] else 'loss'}")
                         if mode == "all":
                             queue.append((now + delay + 5, win_kind if won else "loss"))
-                        elif won:
-                            queue.append((now + delay + 5, win_kind))
-                        else:   # wins-only team lost or drew: nothing to show
+                        else:   # the sport is off: nothing to show
                             game_id, self.status["game"] = None, None
                 elif not game_id:
                     self.status["game"] = g
@@ -787,9 +788,17 @@ class Engine:
             if game_id and mode == "all" and look:
                 self.ball_switched()
 
-            # ---- "During the game" switched on the Celebrations page mid-game ----
-            want = bool(self.cfg.get("game_look", True))
-            if game_id and mode == "all" and look != want:
+            # ---- the sport, or its "During the game", switched on the Celebrations page mid-game ----
+            want = look
+            if game_id:
+                sp = shows.sport(self.cfg, league)
+                if (mode == "all") != sp["on"]:
+                    mode = "all" if sp["on"] else "off"
+                    log(f"{shows.family(league)} switched {'on' if sp['on'] else 'off'} mid-game")
+                    if mode == "off":
+                        queue[:] = [q for q in queue if q in tests]
+                want = mode == "all" and sp["look"]
+            if game_id and look != want:
                 look = want
                 if not look:
                     log("the team look is off: lights back to how they were")
@@ -804,6 +813,8 @@ class Engine:
                     self.take_over(ids=ids)
                     for d in self.scenes:
                         self.safe(d.team, home)
+            if game_id and mode == "off" and finished:   # switched off after the final: the game's over for us
+                self.release(); game_id, win_until, self.status["game"] = None, 0, None
 
             # ---- no game: theme or idle ----
             if game_id is None:
@@ -818,9 +829,9 @@ class Engine:
                 time.sleep(1)
                 continue
 
-            # ---- game on, but this team only gets a win celebration, or the team look is off: the lights stay
-            # as they are (or run the theme) and are taken only while a celebration plays ----
-            if mode == "wins" or not look:
+            # ---- game on, but its sport is off, or the team look is: the lights stay as they are (or run the
+            # theme) and are taken only while a celebration plays ----
+            if mode == "off" or not look:
                 if queue and queue[0][0] <= now:
                     item = queue.pop(0); _, k = item
                     ends = k in ("win", "win_short") or (k == "loss" and mode == "all")

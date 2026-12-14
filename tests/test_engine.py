@@ -138,17 +138,25 @@ class TestTeamSettings(unittest.TestCase):
             LEAGUES["nfl"] = old
         return e, played, active
 
-    def setup_cfg(self, **team):
+    def setup_cfg(self, sport=None, **team):
         d = Path(tempfile.mkdtemp())
         cfg, state = Config(d / "config.json"), State(d / "state.json")
         cfg.update(teams=["nfl:SEA"], delay={"default": 1.0},
                    devices=[{"id": "p", "type": "preview", "leds": 30}, {"id": "q", "type": "preview", "leds": 30}])
         cfg.set_team("nfl:SEA", **team)
+        shows.set_sport(cfg, "football", **(sport or {}))
         state["feed_lag"]["nfl"] = 0.0
         return cfg, state
 
+    def just_the_win(self, cfg):
+        """The lights as they are during the game, and every football moment but the win off."""
+        for m in shows.moments(cfg):
+            if m["key"].startswith("football:") and m["key"] != "football:win":
+                shows.set_on(cfg, m["key"], False)
+
     def test_wins_only_short_on_chosen_lights(self):
-        cfg, state = self.setup_cfg(mode="wins", win="short", devices=["q"])
+        cfg, state = self.setup_cfg(sport={"look": False, "win": "short"}, devices=["q"])
+        self.just_the_win(cfg)
         script = [(0, "pre", 0, 0, False), (0.5, "in", 0, 0, False), (1.5, "in", 7, 0, False),
                   (2.0, "in", 7, 3, False), (2.5, "post", 7, 3, True)]
         e, played, active = self.run_game(cfg, state, script)
@@ -157,7 +165,8 @@ class TestTeamSettings(unittest.TestCase):
         self.assertFalse(any(d.active for d in e.devices))                 # handed back afterwards
 
     def test_wins_only_loss_does_nothing(self):
-        cfg, state = self.setup_cfg(mode="wins")
+        cfg, state = self.setup_cfg(sport={"look": False})
+        self.just_the_win(cfg)
         script = [(0, "pre", 0, 0, False), (0.5, "in", 0, 7, False), (1.0, "post", 0, 7, True)]
         e, played, _ = self.run_game(cfg, state, script, secs=5)
         self.assertEqual(played, [])
@@ -181,7 +190,7 @@ class TestTeamSettings(unittest.TestCase):
     def test_switched_off_moments_dont_play(self):
         cfg, state = self.setup_cfg()
         shows.set_on(cfg, "football:kickoff", False)
-        shows.set_on(cfg, "win", False)
+        shows.set_on(cfg, "football:win", False)
         script = [(0, "pre", 0, 0, False), (0.5, "in", 0, 0, False), (1.5, "in", 7, 0, False),
                   (2.5, "post", 7, 0, True)]
         e, played, _ = self.run_game(cfg, state, script, secs=6)
@@ -195,9 +204,40 @@ class TestTeamSettings(unittest.TestCase):
         shows.set_on(cfg, "football:opp_fg", False)
         _, played, _ = self.run_game(cfg, state, script, secs=10)
         self.assertEqual([k for _, k in played], ["kickoff", "opp_td", "loss"], played)
-        cfg, state = self.setup_cfg(opp=False)
+        cfg, state = self.setup_cfg(sport={"opp": False})
         _, played, _ = self.run_game(cfg, state, script, secs=10)
         self.assertEqual([k for _, k in played], ["kickoff", "loss"], played)
+
+    def test_sport_off(self):
+        """Football switched off: nothing plays and no light is touched, start to finish."""
+        cfg, state = self.setup_cfg(sport={"on": False})
+        script = [(0, "pre", 0, 0, False), (0.5, "in", 0, 0, False), (1.5, "in", 7, 0, False),
+                  (2.0, "in", 7, 3, False), (2.5, "post", 7, 3, True)]
+        e, played, _ = self.run_game(cfg, state, script, secs=5)
+        self.assertEqual(played, [])
+        self.assertFalse(any(d.active for d in e.devices))
+        self.assertIsNone(e.status["game"])   # over for the lights at the final
+
+    def test_sport_switched_off_mid_game(self):
+        cfg, state = self.setup_cfg()
+        script = [(0, "pre", 0, 0, False), (0.5, "in", 0, 0, False), (3.5, "in", 7, 0, False), (6.0, "post", 7, 0, True)]
+        seen, e_ref = [], []
+        orig = eng.Engine.__init__
+
+        def init(self, *a, **k):
+            orig(self, *a, **k)
+            e_ref.append(self)
+        eng.Engine.__init__ = init
+        snap = lambda: seen.append(sorted(d.id for d in e_ref[0].devices if d.active))
+        threading.Timer(2.2, snap).start()
+        threading.Timer(2.5, lambda: shows.set_sport(cfg, "football", on=False)).start()
+        threading.Timer(3.2, snap).start()
+        try:
+            _, played, _ = self.run_game(cfg, state, script, secs=8)
+        finally:
+            eng.Engine.__init__ = orig
+        self.assertEqual(seen, [["p", "q"], []])                  # team colours, then back to how they were
+        self.assertEqual([k for _, k in played], ["kickoff"])    # and the touchdown after it doesn't play
 
     def test_who_has_the_ball_switch(self):
         cfg, state = self.setup_cfg()

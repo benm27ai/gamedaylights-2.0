@@ -117,7 +117,8 @@ export function createMock() {
   const cfg = {
     setup_done: true, teams: ['nfl:CIN', 'nfl:BUF', 'nhl:DET', 'eng.1:ARS'], celebrate_opp: true, flags: true, first_downs: true, theme: 'x_aurora',
     viz: 'glow', viz_album: true, pregame_minutes: 60, game_look: true, after_win_hours: 2, delay_preset: 'livetv', shuffle_minutes: 5,
-    delay: {default: 35, 'nfl:CIN': 38}, team_settings: {'nhl:DET': {mode: 'wins', win: 'short'}, 'nfl:BUF': {opp: false}},
+    delay: {default: 35, 'nfl:CIN': 38}, team_settings: {},
+    sports: {hockey: {look: false, win: 'short'}},
     sound: {on: true, url: 'http://192.168.1.20:8471', sounds: {}, team: {}},
     devices: [
       {id: 'ha1', type: 'homeassistant', host: 'supervisor', name: 'Home Assistant', enabled: true, paired: true, lights: roles, speakers: ['media_player.family_room_sonos']},
@@ -200,6 +201,8 @@ export function createMock() {
     'light.family_room_twinkly': [intro, hop(2.9, 'primary'), hop(3.8, 'white')]}});
   // (shows.py moments(): each sport's own moments, then yours, then theirs)
   const M = (key, label, group, def, league, kind, side = 'us') => ({key, label, group, side, default: def, try: {league, kind}});
+  const END = (fam, group, league) => [M(`${fam}:win`, 'Win', group, 'victory', league, 'win_short', 'end'),
+    M(`${fam}:loss`, 'Loss', group, 'fadeout', league, 'loss', 'end')];
   const MOMENTS = [
     M('football:kickoff', 'Kickoff', 'Football', 'sunrise', 'nfl', 'kickoff', 'game'),
     M('football:flag', 'Penalty flag', 'Football', 'flagwave', 'nfl', 'flag', 'game'),
@@ -211,14 +214,21 @@ export function createMock() {
     M('football:opp_fg', 'Their field goal', 'Football', 'nod', 'nfl', 'opp_fg', 'them'),
     M('football:opp_pat', 'Their extra point', 'Football', 'nod', 'nfl', 'opp_pat', 'them'),
     M('football:opp_two', 'Their two-point / safety', 'Football', 'nod', 'nfl', 'opp_two', 'them'),
+    ...END('football', 'Football', 'nfl'),
     M('hockey:puckdrop', 'Puck drop', 'Hockey', 'sunrise', 'nhl', 'puckdrop', 'game'), M('hockey:goal', 'Goal', 'Hockey', 'swell', 'nhl', 'goal'),
     M('hockey:opp_goal', 'Their goal', 'Hockey', 'glow', 'nhl', 'opp_goal', 'them'),
+    ...END('hockey', 'Hockey', 'nhl'),
     M('soccer:kickoff', 'Kick-off', 'Soccer', 'sunrise', 'eng.1', 'kickoff', 'game'), M('soccer:goal', 'Goal', 'Soccer', 'swell', 'eng.1', 'goal'),
     M('soccer:opp_goal', 'Their goal', 'Soccer', 'glow', 'eng.1', 'opp_goal', 'them'),
-    M('win', 'Win', 'Every game', 'victory', 'nfl', 'win_short'), M('loss', 'Loss', 'Every game', 'fadeout', 'nfl', 'loss'),
+    ...END('soccer', 'Soccer', 'eng.1'),
   ];
   const chosenOpp = {'football:opp_td': 'twinkle'};
   Object.assign(chosen, chosenOpp);
+  // each sport's own settings (shows.sport): on, team colours during the game, their scores, the win's length
+  const sport = (fam) => {
+    const s = cfg.sports[fam] || {};
+    return {on: s.on !== false, look: s.look ?? cfg.game_look, opp: s.opp ?? cfg.celebrate_opp, win: s.win || 'full'};
+  };
   const momentsNow = () => MOMENTS.map((m) => ({...m, show: chosen[m.key] || null, on: isOn(m.key), left_out: leftOut[m.key] || []}));
   const PALS = [{key: 'nfl:CIN', name: 'Cincinnati Bengals', primary: '#ff5014', secondary: '#ffffff'},
     {key: 'nfl:BUF', name: 'Buffalo Bills', primary: '#0a5cff', secondary: '#ff1f3d'},
@@ -228,12 +238,12 @@ export function createMock() {
     moments: momentsNow(),
     shows: [...(await presets), ...mine],
     palettes: PALS,
-    teams: PALS.map((x) => ({...x, group: {nfl: 'Football', nhl: 'Hockey', 'eng.1': 'Soccer'}[x.key.split(':')[0]],
-      opp: cfg.team_settings[x.key]?.opp ?? cfg.celebrate_opp, mode: cfg.team_settings[x.key]?.mode || 'all'})),
+    sports: [['football', 'Football', 'nfl'], ['hockey', 'Hockey', 'nhl'], ['soccer', 'Soccer', 'eng.1']]
+      .map(([key, name, lg]) => ({key, name, ...sport(key), teams: PALS.filter((x) => x.key.startsWith(lg + ':'))})),
     ball: !momentsOff.includes('football:ball'),
     roles: allRoles(),
     lights: Object.fromEntries(allRoles().map((r) => [r.id, Object.keys(roles).filter((k) => roles[k] === r.id)])),
-    pixels: [{id: 'tw1', name: 'Tree'}], map: lightMap, ha: 'ha1', game_look: cfg.game_look, pregame_minutes: cfg.pregame_minutes,
+    pixels: [{id: 'tw1', name: 'Tree'}], map: lightMap, ha: 'ha1', pregame_minutes: cfg.pregame_minutes,
   });
 
   let us = 24, them = 17, clock = 252, ball = 'us', playing = null, playingUntil = 0, lastScoreAt = t0 - 94, cal = '', delay = 38;
@@ -260,7 +270,7 @@ export function createMock() {
       clock: `${Math.floor(Math.max(0, clock - (now - t0)) / 60)}:${String(Math.floor(Math.max(0, clock - (now - t0)) % 60)).padStart(2, '0')} - 3rd`};
     const picked = Object.keys(roles).length;
     return {
-      version: '2.0.0b10', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
+      version: '2.0.0b11', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
       feed_lag: 7, last_score: `+7 (${us}-${them})`, ago: Math.round(now - lastScoreAt), hist: hist().map(([a, c, p]) => [a, c, p]),
       muted: false, skipped: null, paused_until: pausedUntil,
       rules: (() => { const n = ruleNow(); return {hold: n.hold, vacation: n.vacation ? 'Vacation mode' : null, quiet: n.quiet_rooms.map((a) => AREAS.find((x) => x.id === a)?.name || a),
@@ -268,7 +278,7 @@ export function createMock() {
       next_game: {id: '402', abbr: 'DET', opp_abbr: 'TOR', start: now + 3600 * 26},
       cal: cal || '', pending_taps: 0, tap_label: 'Snap!', tap_help: 'Tap the instant you see the ball snapped on TV. Do it on 2-3 plays.',
       period_label: 'Q', periods: 4, has_clock: true, clock_up: false,
-      theme: cfg.theme, theme_now: null, game_look: cfg.game_look, themes: THEMES, theme_colours: THEME_COLOURS, playing,
+      theme: cfg.theme, theme_now: null, game_look: sport('football').look, themes: THEMES, theme_colours: THEME_COLOURS, playing,
       devices: [{id: 'ha1', type: 'homeassistant', kind: 'scene', name: 'Home Assistant', ok: true, error: null, active: true, team_lights: 8, flash_lights: 6},
         {id: 'tw1', type: 'twinkly', kind: 'pixels', name: 'Tree', ok: true, error: null, active: true, leds: 250}],
       ha: {in_addon: true, id: 'ha1', connected: true, ok: true, error: null, host: 'supervisor', picked,
@@ -300,7 +310,17 @@ export function createMock() {
       return {roles: allRoles(), lights: {...roles}};
     },
     teams: (b) => { cfg.teams = b.teams; return {}; },
-    team: (b) => { cfg.team_settings[b.key] = {...(cfg.team_settings[b.key] || {}), ...b}; delete cfg.team_settings[b.key].key; return {team: {mode: 'all', devices: null, watch: null, win: 'full', opp: cfg.celebrate_opp, ...cfg.team_settings[b.key]}}; },
+    team: (b) => {
+      const t = cfg.team_settings[b.key] = {...(cfg.team_settings[b.key] || {})};
+      for (const k of ['devices', 'watch']) if (k in b) t[k] = b[k];
+      return {team: {devices: null, watch: null, ...t}};
+    },
+    sport: (b) => {
+      const s = cfg.sports[b.sport] = {...(cfg.sports[b.sport] || {})};
+      for (const k of ['on', 'look', 'opp']) if (typeof b[k] === 'boolean') s[k] = b[k];
+      if (['full', 'short'].includes(b.win)) s.win = b.win;
+      return {sport: sport(b.sport)};
+    },
     settings: (b) => { Object.assign(cfg, b); if (b.delay_preset) cfg.delay.default = cfg.presets[b.delay_preset].delay; return {}; },
     theme: (b) => { cfg.theme = b.v === 'off' ? null : b.v; return {}; },
     identify: () => ({}),
