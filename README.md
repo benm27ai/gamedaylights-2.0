@@ -81,8 +81,14 @@ run GamedayLights with Python instead (below) and connect it with a token.
 Inside the add-on, Home Assistant is connected already. On your phone, open
 `http://homeassistant.local:8471`.
 
-The add-on installs the image CI publishes to `ghcr.io/benm27ai/gamedaylights-2.0` when a version is
-tagged (`vX.Y.Z`, matching `version` in `homeassistant/gamedaylights/config.yaml`).
+The add-on installs the image CI publishes to `ghcr.io/benm27ai/gamedaylights-2.0`, tagged with the
+`version` in `homeassistant/gamedaylights/config.yaml`: on each push to the test branch, and when a version
+is tagged (`vX.Y.Z`).
+
+> **Versions must always increase in a way HA understands (2.0.0b1 < 2.0.0b2 < 2.0.0).** Bump the version
+> on every change you want to install, because HA only offers an update when the version number goes up.
+> Test builds are `2.0.0b3`, `2.0.0b4` and so on; the release is plain `2.0.0`. Never use a hyphenated
+> suffix like `-dev` or `-dev.2`: HA doesn't count `2.0.0-dev.2` as newer than `2.0.0-dev`.
 
 ### Python 3.9+
 

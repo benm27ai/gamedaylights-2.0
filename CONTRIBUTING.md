@@ -31,12 +31,16 @@ If you are reporting a timing problem, please include:
 1. Bump `__version__` in `gamedaylights/__init__.py` **and** `version` in
    `homeassistant/gamedaylights/config.yaml` (a test checks they match: the add-on pulls the image with
    that tag).
-2. Tag `vX.Y.Z` and push the tag. Then:
-   - CI publishes the Docker image (`X.Y.Z`, `X.Y`, `latest`) for amd64, arm64 and armv7, which the
-     Home Assistant add-on installs.
+2. Tag `vX.Y.Z` (the same version) and push the tag. Then:
+   - CI publishes the Docker image (`X.Y.Z`, plus `X.Y` and `latest` for a release that isn't a `bN`
+     test build) for amd64, arm64 and armv7, which the Home Assistant add-on installs.
 
 Test builds: pushing to a branch listed in `.github/workflows/docker.yml` publishes an image tagged with
 the version in `__init__.py`. Add the repository to Home Assistant as `https://github.com/OWNER/REPO#BRANCH`
-to install it, and bump the version (both places, e.g. `2.0.0-alpha.4`) for each build you want Home
-Assistant to offer as an update. Number test builds `-alpha.N`, `-beta.N` or `-rc.N`, never `-dev.N`: Home
-Assistant ranks `2.0.0-dev` above `2.0.0-dev.2`, so it would not offer the newer build (a test checks this).
+to install it, and bump the version (both places) for each build you want Home Assistant to offer as an
+update.
+
+Versions must always increase in a way Home Assistant understands: test builds are `2.0.0b1`, `2.0.0b2` ...
+and the release is plain `2.0.0` (`2.0.0b1 < 2.0.0b2 < 2.0.0`). No hyphenated suffixes such as `-dev` or
+`-dev.2`: Home Assistant's update button doesn't count `2.0.0-dev.2` as newer than `2.0.0-dev`, so it
+shows "Up-to-date" (a test checks the format).

@@ -1,10 +1,13 @@
 name: docker
-# Builds the image for x86 and ARM (Raspberry Pi) and publishes it to GitHub Container Registry:
-#   main branch -> :edge     tag v1.2.3 -> :1.2.3, :1.2, :latest
-#   a test branch below -> :<version in gamedaylights/__init__.py>, so the Home Assistant add-on can be
-#   installed from that branch (Repositories: https://github.com/OWNER/REPO#BRANCH). Bump the version in
-#   __init__.py and config.yaml for each test build (2.0.0-alpha.N, not -dev.N), so Home Assistant offers
-#   the update.
+# Builds the image for x86 and ARM (Raspberry Pi) and publishes it to GitHub Container Registry, tagged with
+# the version in gamedaylights/__init__.py (the same as `version` in homeassistant/gamedaylights/config.yaml,
+# which is the tag the Home Assistant add-on pulls):
+#   main branch      -> :edge
+#   a test branch    -> :<version>, e.g. :2.0.0b3, so the add-on can be installed from that branch
+#                       (Repositories: https://github.com/OWNER/REPO#BRANCH)
+#   tag v<version>   -> :<version>, plus :<major>.<minor> and :latest for a release (2.0.0, not 2.0.0b3)
+# Versions: 2.0.0b1 < 2.0.0b2 < 2.0.0, never a hyphenated suffix (-dev, -dev.2), which Home Assistant's update
+# button can't rank. Bump it for every build you want Home Assistant to offer.
 on:
   push:
     branches: [main, claude/vibrant-turing-fm1zq2]
@@ -25,17 +28,27 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: ver
-        run: echo "v=$(sed -n 's/^__version__ = \"\(.*\)\"/\1/p' gamedaylights/__init__.py)" >> "$GITHUB_OUTPUT"
+        run: |
+          v=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' gamedaylights/__init__.py)
+          echo "version: $v"
+          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(b[0-9]+)?$ ]]; then
+            echo "::error::__version__ \"$v\" isn't X.Y.Z or X.Y.ZbN, which Home Assistant can rank"; exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF#refs/tags/v}" != "$v" ]]; then
+            echo "::error::tag ${GITHUB_REF#refs/tags/} doesn't match __version__ $v"; exit 1
+          fi
+          echo "v=$v" >> "$GITHUB_OUTPUT"
+          echo "minor=${v%.*}" >> "$GITHUB_OUTPUT"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && echo "final=true" >> "$GITHUB_OUTPUT" || echo "final=false" >> "$GITHUB_OUTPUT"
       - id: meta
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=edge,branch=main
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            type=raw,value=${{ steps.ver.outputs.v }},enable=${{ startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' }}
+            type=raw,value=${{ steps.ver.outputs.v }},enable=${{ github.ref != 'refs/heads/main' }}
+            type=raw,value=${{ steps.ver.outputs.minor }},enable=${{ startsWith(github.ref, 'refs/tags/v') && steps.ver.outputs.final == 'true' }}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && steps.ver.outputs.final == 'true' }}
       - uses: docker/build-push-action@v6
         with:
           context: .
