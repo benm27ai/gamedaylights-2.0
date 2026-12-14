@@ -47,32 +47,21 @@ export function painter({show, pal, map, roles = S.BUILTIN_ROLES, lights = {}, o
   const length = total ?? Math.min(30, clean.length * (clean.loop ? 2 : 1));
   const r = rank(map);
   const now = (id) => (entity(id) ? liveState(entity(id)) : S.ROOM_LIGHT);
-  const flashRole = roles.find((x) => x.id === 'flash') || S.BUILTIN_ROLES[1];
-  // which lights play which lane: (lane, game) -> ids; a light that can't show colours can't wear team colours
-  const groups = new Map();
-  for (const role of roles) {
-    for (const id of lights[role.id] || []) {
-      const solid = role.game === 'team' && (entity(id)?.kind ?? 'color') !== 'color';
-      const ro = solid ? flashRole : role;
-      const key = `${S.laneOf(clean, ro)}|${ro.game}`;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(id);
-    }
-  }
-  const p = S.compile(clean, pal, length, [...groups.keys()].filter((k) => k.endsWith('|team')).map((k) => k.split('|')[0]).concat('team'));
-  const teamIds = arrange([...groups].filter(([k]) => k.endsWith('|team')).flatMap(([, ids]) => ids), r);
+  // which lights play which lane (a light's own, else its role's), in map order
+  const all = S.groupLights(clean, roles, lights, (id) => entity(id)?.kind ?? 'color').map((g) => ({...g, ids: arrange(g.ids, r)}));
+  const teamIds = arrange(all.filter((g) => g.game === 'team').flatMap((g) => g.ids), r);
   const homeOf = new Map(teamIds.map((id, i) => [id, {rgb: i % 2 ? pal.secondary : pal.primary, bri: 1}]));
-  const play = new Map();   // id -> {lane, game, part}
-  for (const [key, ids] of groups) {
-    const [lane, game] = key.split('|');
-    arrange(ids, r).filter((i) => !out.has(i) && (game === 'team' || now(i))).forEach((id, j) => play.set(id, {lane, game, part: j % 2}));
-  }
+  // the ones that join in: not sitting this moment out, and (lights left as they are) only if they're on
+  const groups = all.map((g) => ({...g, ids: g.ids.filter((i) => !out.has(i) && (g.game === 'team' || now(i)))})).filter((g) => g.ids.length);
+  const p = S.compileFor(clean, pal, groups, length);
+  const play = new Map();   // id -> {lane, game, i}
+  for (const g of groups) g.ids.forEach((id, i) => play.set(id, {lane: g.lane, game: g.game, i}));
   const rest = (id) => (homeOf.has(id) ? homeOf.get(id) : now(id));
   const at = (t) => (id) => {
     const x = play.get(id);
     if (!x) return rest(id);
-    if (x.game === 'team') return S.lightAt(p, t, x.lane, homeOf.get(id), x.part, 'team');
-    const was = now(id), st = S.lightAt(p, t, x.lane, was, x.part, 'asis');
+    if (x.game === 'team') return S.lightAt(p, t, x.lane, homeOf.get(id), x.i, 'team');
+    const was = now(id), st = S.lightAt(p, t, x.lane, was, x.i, 'asis');
     const k = entity(id)?.kind;
     if (k === 'white') return {rgb: was.rgb, bri: st.bri};
     if (k === 'onoff') return st.bri > 0.02 ? was : null;

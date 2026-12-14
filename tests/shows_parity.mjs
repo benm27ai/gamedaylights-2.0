@@ -13,10 +13,16 @@ shows.push({id: 'edge', length: 5, lanes: {team: [
 shows.push({id: 'roles', length: 4, loop: true, lanes: {team: [{start: 0, dur: 3, fx: 'breathe'}], flash: [],
   r_tree01: [{start: 0, dur: 4, fx: 'dance', c1: '#ff0000', rate: 1}], r_accent: [{start: 0.5, dur: 2, fx: 'glow', c1: 'white'}],
   bogus: [{start: 0, dur: 1}]}});
+// motion: chase each way and sparkle, on lanes of several lights and on a light's own lane (one light)
+shows.push({id: 'motion', length: 9, lanes: {team: [{start: 0, dur: 3, fx: 'chase', rate: 1.2, c1: 'white', b2: 0.2},
+  {start: 3, dur: 3, fx: 'chase', dir: 'bounce', rate: 0.6}, {start: 6.2, dur: 2.8, fx: 'sparkle', rate: 0.5, c2: '#101010', b2: 0.1}],
+flash: [{start: 0.5, dur: 4, fx: 'chase', dir: 'back', rate: 2}], 'light.tree_top': [{start: 1, dur: 3, fx: 'sparkle', rate: 0.4},
+  {start: 4, dur: 2, fx: 'chase', rate: 0.6}], 'light.Bad': [{start: 0, dur: 1}], 'switch.goal_lamp': []}});
 const LOOP = ['team', 'r_tree01'];
+const SIZES = {team: 5, flash: 3, r_tree01: 4, 'light.tree_top': 1};
 const out = {};
 for (const s of shows) {
-  const p = compile(s, pal, s.loop ? 40 : undefined, LOOP);
+  const p = compile(s, pal, s.loop ? 40 : undefined, LOOP, SIZES);
   out[s.id] = {lanes: p.lanes, ends: p.ends, length: p.length, end: p.end};
 }
 // the map order lights play in (gamedaylights/lightmap.py order())

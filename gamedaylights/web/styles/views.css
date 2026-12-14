@@ -648,8 +648,11 @@
 .cb-fxdot.fx-fade { background: linear-gradient(90deg, var(--accent), var(--surface-4)); }
 .cb-fxdot.fx-flash { background: repeating-linear-gradient(90deg, var(--accent) 0 2px, transparent 2px 4px); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent); }
 .cb-fxdot.fx-dark { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-3); }
+.cb-fxdot.fx-chase { background: linear-gradient(90deg, var(--surface-4) 0 20%, color-mix(in srgb, var(--accent) 40%, var(--surface-4)) 45%, var(--accent) 70%, var(--surface-4) 72%); }
+.cb-fxdot.fx-sparkle { background: radial-gradient(circle at 30% 30%, var(--accent) 0 1.6px, transparent 2.2px), radial-gradient(circle at 72% 60%, var(--accent) 0 1.6px, transparent 2.2px),
+  radial-gradient(circle at 40% 80%, color-mix(in srgb, var(--accent) 60%, transparent) 0 1.2px, transparent 1.8px), var(--surface-4); }
 
-.cb-tl { --cb-label: 148px; position: relative; display: grid; grid-template-columns: var(--cb-label) minmax(0, 1fr); user-select: none; -webkit-user-select: none; outline: none; }
+.cb-tl { --cb-label: 168px; position: relative; display: grid; grid-template-columns: var(--cb-label) minmax(0, 1fr); user-select: none; -webkit-user-select: none; outline: none; }
 .cb-tl:focus-visible { box-shadow: inset 0 0 0 2px var(--accent-line); }
 .cb-tl-label { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 14px; background: var(--surface);
   border-right: 1px solid var(--line-2); border-bottom: 1px solid var(--line); min-width: 0; }
@@ -695,7 +698,7 @@
 .cb-ghost { position: absolute; top: 10px; bottom: 10px; border-radius: 7px; overflow: hidden; pointer-events: none; opacity: .32;
   filter: saturate(.7); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
 .cb-ghost .cb-fill { left: 0; right: 0; }
-.cb-own { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); z-index: 2; height: 28px; padding: 0 10px; gap: 6px;
+.cb-own { position: absolute; right: 10px; top: 0; bottom: 0; margin: auto 0; z-index: 2; height: 28px; padding: 0 10px; gap: 6px;
   background: color-mix(in srgb, var(--surface-2) 88%, transparent); backdrop-filter: blur(6px); }
 .cb-tl-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .cb-tl-name b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -703,6 +706,27 @@
 .cb-follow-btn { flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin-right: -6px; border: 0; border-radius: 6px;
   background: none; color: var(--text-4); cursor: pointer; }
 .cb-follow-btn:hover { background: var(--surface-3); color: var(--text); }
+/* a role's row, then a row per light under it (folded away with the chevron); the lane Add puts blocks on */
+.cb-tl-label.role .cb-tl-name { margin-left: -6px; }
+.cb-fold { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 0; border-radius: 5px; background: none;
+  color: var(--text-3); cursor: pointer; padding: 0; }
+.cb-fold:hover { background: var(--surface-3); color: var(--text); }
+span.cb-fold { cursor: default; }
+.cb-tl-label.light { position: relative; padding-left: 30px; background: color-mix(in srgb, var(--surface) 70%, var(--bg-deep)); }
+.cb-tl-label.light::before { content: ''; position: absolute; left: 17px; top: 0; bottom: 0; width: 1px; background: var(--line-2); }
+.cb-tl-label.light b { font-size: 12px; font-weight: 520; }
+.cb-tl-label.light .hint { font-size: 11px; }
+.cb-lane.light, .cb-lane.light.follows { height: 46px; }
+.cb-lane.light .cb-clip { top: 6px; bottom: 6px; border-radius: 7px; }
+.cb-lane.light .cb-clip::after { height: 20px; }
+.cb-lane.light .cb-clip-label { top: 4px; font-size: 11px; }
+.cb-lane.light .cb-ghost { top: 8px; bottom: 8px; border-radius: 6px; opacity: .55; filter: saturate(.9); }
+.cb-lane.light .cb-lane-empty { font-size: 11.5px; }
+.cb-lane.light .cb-own { height: 26px; font-size: 12px; opacity: 0; transition: opacity var(--t-fast); }
+.cb-lane.light:hover .cb-own, .cb-lane.light .cb-own:focus-visible { opacity: 1; }
+.cb-tl-label.active { box-shadow: inset 3px 0 0 var(--accent); }
+.cb-tl-label.active b { color: var(--text); }
+.cb-lane.active { background-color: color-mix(in srgb, var(--bg-deep) 92%, var(--accent)); }
 .cb-head { position: absolute; top: 0; bottom: 0; left: var(--cb-label); width: 2px; margin-left: -1px; background: var(--accent); z-index: 3;
   box-shadow: 0 0 10px var(--accent-line); pointer-events: none; will-change: transform; }
 .cb-head::before { content: ''; position: absolute; top: 0; left: -5px; border: 6px solid transparent; border-top: 7px solid var(--accent); border-bottom: 0; }
@@ -768,7 +792,11 @@
   .cb-bulbs { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .cb-bulbs-label { grid-auto-flow: column; justify-content: start; gap: 8px; align-items: baseline; }
   .cb-bulbs-row { gap: 10px 14px; }
-  .cb-tl { --cb-label: 86px; }
+  .cb-tl { --cb-label: 96px; }
+  .cb-tl-label.light { padding-left: 18px; }
+  .cb-tl-label.light::before { left: 9px; }
+  .cb-lane.light .cb-own { opacity: .85; width: 28px; padding: 0; justify-content: center; right: 6px; }
+  .cb-lane.light .cb-own .cb-own-text { display: none; }
   .cb-own { right: 6px; padding: 0 8px; font-size: 12px; }
   .cb-tl-label { padding: 0 10px; }
   .cb-tl-label b { font-size: 11.5px; }

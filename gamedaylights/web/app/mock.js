@@ -163,7 +163,16 @@ export function createMock() {
       {start: 8.6, dur: 3.4, fx: 'breathe', c1: 'primary', c2: 'primary', b1: 1, b2: 0.45, rate: 2.2}],
     flash: [{start: 1.2, dur: 4, fx: 'flash', c1: 'primary', c2: 'primary', b1: 1, b2: 0.3, rate: 1}],
     r_tvglow: [{start: 0, dur: 1.2, fx: 'glow', c1: 'primary', b1: 0.35, ease: 0.6}, {start: 1.2, dur: 7.4, fx: 'breathe', c1: 'secondary', c2: 'primary', b1: 1, b2: 0.55, rate: 2.6},
-      {start: 8.6, dur: 3.4, fx: 'glow', c1: 'primary', b1: 1, ease: 1.2}]}});
+      {start: 8.6, dur: 3.4, fx: 'glow', c1: 'primary', b1: 1, ease: 1.2}],
+    // the bar shelves have a part of their own: they hold dim, then flash white while the room dances
+    'light.bar_shelves': [{start: 0, dur: 2.6, fx: 'glow', c1: 'primary', b1: 0.3, ease: 0.6}, {start: 2.6, dur: 3, fx: 'flash', c1: 'white', c2: 'primary', b1: 1, b2: 0.2, rate: 1},
+      {start: 5.6, dur: 6.4, fx: 'glow', c1: 'secondary', b1: 1, ease: 1}]}});
+  // a lap of the house: a white light runs through every team light in map order, then back and forth in the second colour
+  mine.push({id: 'my_lap', name: 'Lap of the house', about: '', length: 10, end: 'team', loop: false, lanes: {
+    team: [{start: 0, dur: 4.4, fx: 'chase', c1: 'white', c2: 'primary', b1: 1, b2: 0.2, rate: 2.2},
+      {start: 4.4, dur: 3.6, fx: 'chase', c1: 'secondary', c2: 'primary', b1: 1, b2: 0.3, rate: 1.8, dir: 'bounce'},
+      {start: 8, dur: 2, fx: 'glow', c1: 'secondary', b1: 1, ease: 1}],
+    flash: [{start: 0, dur: 6, fx: 'sparkle', c1: 'white', c2: 'primary', b1: 1, b2: 0.4, rate: 0.6}]}});
   const M = (key, label, group, def, league, kind) => ({key, label, group, default: def, try: {league, kind}});
   const MOMENTS = [
     M('football:kickoff', 'Kickoff', 'Football', 'sunrise', 'nfl', 'kickoff'), M('football:td', 'Touchdown', 'Football', 'swell', 'nfl', 'td'),
@@ -209,7 +218,7 @@ export function createMock() {
       clock: `${Math.floor(Math.max(0, clock - (now - t0)) / 60)}:${String(Math.floor(Math.max(0, clock - (now - t0)) % 60)).padStart(2, '0')} - 3rd`};
     const picked = Object.keys(roles).length;
     return {
-      version: '2.0.0b4', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
+      version: '2.0.0b5', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
       feed_lag: 7, last_score: `+7 (${us}-${them})`, ago: Math.round(now - lastScoreAt), hist: hist().map(([a, c, p]) => [a, c, p]),
       muted: false, skipped: null, paused_until: pausedUntil,
       rules: (() => { const n = ruleNow(); return {hold: n.hold, vacation: n.vacation ? 'Vacation mode' : null, quiet: n.quiet_rooms.map((a) => AREAS.find((x) => x.id === a)?.name || a),

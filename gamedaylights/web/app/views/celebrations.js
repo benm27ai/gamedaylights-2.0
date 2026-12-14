@@ -1,15 +1,16 @@
 // Celebrations: which show plays for each moment (touchdown, goal, win ...), the shows themselves, and a
-// timeline editor to make your own: a lane per light role (yours too: a role of yours follows the built-in
-// lane of its kind until you give it its own), blocks you drag and stretch, a live preview of your lights,
-// and "Play on my lights". The look and feel follow Limelight's timeline, in seconds instead
-// of song beats. The show logic is app/shows.js (a copy of gamedaylights/shows.py).
+// timeline editor to make your own: a row per light role and, under it, a row per light. A role of yours
+// follows the built-in lane of its kind until you give it its own, and a light follows its role until you give
+// it blocks of its own. Blocks you drag and stretch (chase and sparkle move through the room, in map order),
+// a live preview of your lights, and "Play on my lights". The look and feel follow Limelight's timeline, in
+// seconds instead of song beats. The show logic is app/shows.js (a copy of gamedaylights/shows.py).
 
 import {h, icon, mount, plural, debounce} from '../dom.js';
 import {api, act, toast} from '../api.js';
 import {seg, toggle, empty, check, swatch, sheet} from '../components.js';
 import {rgbToHex} from '../color.js';
 import * as S from '../shows.js';
-import {createPlan, rank} from '../floorplan.js';
+import {createPlan, rank, arrange} from '../floorplan.js';
 import {planData, floorsOf, painter, liveState} from './lightmap.js';
 
 const SAMPLE = {key: '', name: 'Sample colours', primary: '#2f6bff', secondary: '#f2b33d'};
@@ -32,8 +33,11 @@ const FIELDS = {
   breathe: {c1: 'At the top', b1: 'Brightest', c2: 'At the bottom', b2: 'Dimmest', rate: 'One breath every'},
   dance: {c1: 'Colour A', c2: 'Colour B', b1: 'Brightness', rate: 'Trade every'},
   flash: {c1: 'On', b1: 'Brightness on', c2: 'In between', b2: 'Brightness in between', rate: 'One flash every'},
+  chase: {c1: 'Moving light', b1: 'Its brightness', c2: 'Behind it', b2: 'Brightness behind it', rate: 'One pass every', dir: 'Direction'},
+  sparkle: {c1: 'Sparkle', b1: 'Sparkle brightness', c2: 'Background', b2: 'Background brightness', rate: 'A sparkle every'},
   dark: {ease: 'Fade out over'},
 };
+const MOVES = new Set(['dance', 'chase', 'sparkle']);   // blocks that play differently on each light
 
 export function render(root, {params, go}) {
   let data = null;               // /api/celebrations
@@ -109,13 +113,17 @@ export function render(root, {params, go}) {
       show.lanes[r.id].map((c) => clipFill(c, p, show.length)))));
   }
 
-  /** A block's fill: one gradient, or two stripes for dance (every other light). */
-  function clipFill(c, p, length, extra = {}) {
+  /**
+   * A block's fill: a stripe per light it plays differently on (dance: two, every other light; chase and
+   * sparkle: four, to show the movement), else one gradient. at: {i, n} draws it as light i of n sees it.
+   */
+  function clipFill(c, p, length, at = null) {
     const P = S.palFrom(p);
-    const stripes = c.fx === 'dance' ? [0, 1] : [0];
+    const n = at ? at.n : c.fx === 'dance' ? 2 : MOVES.has(c.fx) ? 4 : 1;
+    const stripes = at ? [at.i] : Array.from({length: n}, (_, i) => i);
     const style = length ? {left: (c.start / length) * 100 + '%', width: (Math.min(c.dur, length - c.start) / length) * 100 + '%'} : {};
-    return h('div', {class: ['cb-fill', 'fx-' + c.fx], style, ...extra},
-      stripes.map((part) => h('span', {style: {background: S.clipGradient(c, P, part)}})));
+    return h('div', {class: ['cb-fill', 'fx-' + c.fx], style},
+      stripes.map((i) => h('span', {style: {background: S.clipGradient(c, P, i, n)}})));
   }
 
   function momentSelect(m) {
@@ -324,8 +332,32 @@ export function render(root, {params, go}) {
     let view = 0;                // seconds the timeline shows (frozen while dragging)
     let pps = 40;                // pixels per second
     let confirmLeave = false, confirmDelete = false;
+    let active = null;           // the lane Add puts a block on, when no block is selected
+    const collapsed = new Set(JSON.parse(localStorage.getItem('gdl.cb.collapsed') || '[]'));   // roles with their lights hidden
     const undo = [];
-    const lightsOf = (lane) => data.lights[lane] || [];
+
+    // -- which lights play what
+    const order = rank(data.map);
+    const kindOf = (id) => entity(id)?.kind || (id.startsWith('switch.') ? 'onoff' : 'color');
+    const flashRole = () => roleById('flash') || S.BUILTIN_ROLES[1];
+    /** The role a light plays as: its own, except that a light that can't show colours can't wear team colours. */
+    const playsAs = (id) => { const r = roleOfLight(id) || flashRole(); return r.game === 'team' && kindOf(id) !== 'color' ? flashRole() : r; };
+    /** {role id: your lights in it}, as they play, in map order. */
+    function roleLights() {
+      const out = Object.fromEntries(data.roles.map((r) => [r.id, []]));
+      for (const id of haLights()) (out[playsAs(id).id] ||= []).push(id);
+      for (const k of Object.keys(out)) out[k] = arrange(out[k], order);
+      return out;
+    }
+    /** The preview's lights: yours, and a few sample ones for a role with none yet. */
+    function stageLights() {
+      const real = roleLights();
+      return Object.fromEntries(data.roles.map((r) => [r.id, real[r.id].length ? real[r.id]
+        : Array.from({length: r.id === 'team' ? 4 : 2}, (_, i) => `sample.${r.id}.${i}`)]));
+    }
+    /** [{lane, game, ids}]: which lights play which lane, ids in map order (sample lights last). */
+    const groupsOf = (lights) => S.groupLights(show, data.roles, lights).map((g) => ({...g, ids: arrange(g.ids, order)}));
+    const areaOf = (id) => cat?.areas.find((a) => a.id === entity(id)?.area)?.name || '';
 
     // -- layout
     const name = h('input', {class: 'cb-name', value: show.name, 'aria-label': 'Name', maxlength: 40, spellcheck: false,
@@ -370,7 +402,11 @@ export function render(root, {params, go}) {
     }
 
     // -- preview
-    function plan() { return S.compile(show, S.palFrom(pal()), undefined, S.teamLanes(show, data.roles)); }
+    let stageGroups = [];
+    function plan() {
+      stageGroups = groupsOf(stageLights());
+      return S.compileFor(show, S.palFrom(pal()), stageGroups);
+    }
     let cached = null;
     function seek(at) {
       t = clamp(at, 0, Math.max(show.length + 1.6, 0));
@@ -390,20 +426,21 @@ export function render(root, {params, go}) {
         return;
       }
       const P = S.palFrom(pal());
-      const rows = data.roles.map((r) => ({lane: S.laneOf(show, r), game: r.game, n: bulbCount(r)}));
-      const st = S.simulate(cached || plan(), t, rows, P);
-      data.roles.forEach((r, k) => {
-        const bulbs = stage.querySelectorAll(`[data-role="${r.id}"] .cb-bulb`);
-        bulbs.forEach((b, i) => {
-          const s = st[k][i];
-          const on = s.rgb && s.bri > 0.004;
-          b.style.setProperty('--c', on ? `rgb(${s.rgb.map(Math.round).join(' ')})` : 'transparent');
-          b.style.setProperty('--k', on ? (0.15 + 0.85 * s.bri).toFixed(3) : 0);
-        });
-      });
+      const p = cached || plan();
+      const where = new Map();   // light -> its lane, and where it is among the lane's lights
+      for (const g of stageGroups) g.ids.forEach((id, i) => where.set(id, {g, i}));
+      const team = arrange(stageGroups.filter((g) => g.game === 'team').flatMap((g) => g.ids), order);
+      const home = new Map(team.map((id, i) => [id, {rgb: i % 2 ? P.secondary : P.primary, bri: 1}]));   // the team look
+      for (const b of stage.querySelectorAll('.cb-bulb[data-light]')) {
+        const id = b.dataset.light, w = where.get(id);
+        const s = !w ? S.ROOM_LIGHT : w.g.game === 'team' ? S.lightAt(p, t, w.g.lane, home.get(id), w.i, 'team')
+          : S.lightAt(p, t, w.g.lane, S.ROOM_LIGHT, w.i, 'asis');
+        const on = s.rgb && s.bri > 0.004;
+        b.style.setProperty('--c', on ? `rgb(${s.rgb.map(Math.round).join(' ')})` : 'transparent');
+        b.style.setProperty('--k', on ? (0.15 + 0.85 * s.bri).toFixed(3) : 0);
+      }
       clock.textContent = `${tc(Math.min(t, show.length))} / ${tc(show.length)}`;
     }
-    const bulbCount = (r) => Math.min(MAX_BULBS, lightsOf(r.id).length || (r.id === 'team' ? 4 : 2));
     function drawStage() {
       stagePlan?.destroy(); stagePlan = null; painted = null;
       const switcher = md ? seg([['map', 'Map', 'map'], ['lanes', 'Lanes', 'list']], stageMode, (v) => { stageMode = v; drawStage(); seek(t); }, 'seg-sm') : null;
@@ -417,14 +454,14 @@ export function render(root, {params, go}) {
         return;
       }
       stage.classList.remove('is-map');
+      const L = stageLights();
       const row = (role) => {
-        const ids = lightsOf(role.id);
-        const count = bulbCount(role);
+        const ids = L[role.id], real = !ids[0]?.startsWith('sample.');
         return h('div', {class: 'cb-bulbs', dataset: {role: role.id}},
           h('div', {class: 'cb-bulbs-label'}, h('b', {class: 'ellipsis'}, role.name),
-            h('span', {class: 'hint'}, ids.length ? plural(ids.length, 'light') : 'Sample lights')),
+            h('span', {class: 'hint'}, real ? plural(ids.length, 'light') : 'Sample lights')),
           h('div', {class: 'cb-bulbs-row'},
-            Array.from({length: count}, (_, i) => h('div', {class: 'cb-bulb', title: ids[i] ? pretty(ids[i]) : 'Sample light'},
+            ids.slice(0, MAX_BULBS).map((id) => h('div', {class: 'cb-bulb', dataset: {light: id}, title: real ? nameOf(id) : 'Sample light'},
               h('span', {class: 'cb-bulb-glow'}), h('span', {class: 'cb-bulb-core'}))),
             ids.length > MAX_BULBS ? h('span', {class: 'hint cb-more'}, `+${ids.length - MAX_BULBS}`) : null));
       };
@@ -461,7 +498,7 @@ export function render(root, {params, go}) {
     // -- timeline
     const toolsBar = () => mount(tools,
       h('div', {class: 'cb-add'}, h('span', {class: 'eyebrow'}, 'Add'),
-        S.FX.map((f) => h('button', {class: 'btn btn-ghost btn-sm', title: f.hint, onClick: () => addClip(sel?.lane || 'team', t, f.id)},
+        S.FX.map((f) => h('button', {class: 'btn btn-ghost btn-sm', title: f.hint, onClick: () => addClip(sel?.lane || active || 'team', t, f.id)},
           h('span', {class: ['cb-fxdot', 'fx-' + f.id]}), f.name))),
       h('span', {class: 'spacer'}),
       h('button', {class: 'btn btn-ghost btn-sm btn-icon', title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo', disabled: !undo.length, onClick: () => doUndo()}, icon('undo', 16)));
@@ -475,38 +512,79 @@ export function render(root, {params, go}) {
     const x = (sec) => sec * pps;
     const timeAt = (e, el) => (e.clientX - el.getBoundingClientRect().left) / pps;
 
-    /** A role of yours plays its own lane, or (until you give it one) the built-in lane of its kind. */
-    function ownLane(role) {
+    /**
+     * Give a lane blocks of its own, starting from a copy of the lane it was following: a role of yours (it
+     * follows the built-in lane of its kind) or a light (it follows its role).
+     */
+    function ownLane(key, from) {
       snapshot();
-      show.lanes[role.id] = show.lanes[S.baseLane(role.game)].map((c) => ({...c}));
+      show.lanes[key] = (show.lanes[from] || []).map((c) => ({...c}));
       sel = null;
+      active = key;
       commit();
     }
-    function followLane(role) {
+    function followLane(key) {
       snapshot();
-      delete show.lanes[role.id];
-      if (sel?.lane === role.id) sel = null;
+      delete show.lanes[key];
+      if (sel?.lane === key) sel = null;
+      if (active === key) active = null;
       commit();
     }
-    function laneLabel({role, own, lane}) {
-      const n = lightsOf(role.id).length;
+    function toggleRole(id) {
+      collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id);
+      localStorage.setItem('gdl.cb.collapsed', JSON.stringify([...collapsed]));
+      drawTimeline();
+    }
+    const fillAt = (lane) => (S.LIGHT_ID.test(lane) ? {i: 0, n: 1} : null);   // a light's own lane: one light
+
+    /** The rows: each role, then (unless folded) each of its lights in map order. */
+    function timelineRows() {
+      const L = roleLights();
+      const where = new Map();   // light -> {i, n}: where it is among the lights playing its lane
+      for (const g of groupsOf(L)) g.ids.forEach((id, i) => where.set(id, {i, n: g.ids.length}));
+      const rows = [];
+      for (const role of data.roles) {
+        const ids = L[role.id] || [];
+        const lane = S.laneOf(show, role);
+        rows.push({kind: 'role', key: role.id, role, ids, lane, own: Object.hasOwn(show.lanes, role.id), from: S.baseLane(role.game)});
+        if (collapsed.has(role.id)) continue;
+        for (const id of ids) rows.push({kind: 'light', key: id, role, lane, own: Object.hasOwn(show.lanes, id), from: lane, ...where.get(id)});
+      }
+      return rows;
+    }
+
+    function rowLabel(row) {
+      const {kind, key, role, own} = row;
+      const isActive = active === key && own;
+      if (kind === 'light') {
+        return h('div', {class: ['cb-tl-label', 'light', !own && 'follows', isActive && 'active']},
+          h('div', {class: 'cb-tl-name'}, h('b', {title: nameOf(key)}, nameOf(key)),
+            own ? h('button', {type: 'button', class: 'cb-follow-btn', title: `Same as ${role.name} again (drops its own blocks)`,
+              'aria-label': `${nameOf(key)}: same as ${role.name} again`, onClick: () => followLane(key)}, icon('link', 13)) : null),
+          h('span', {class: 'hint'}, own ? (areaOf(key) ? `Own blocks · ${areaOf(key)}` : 'Own blocks') : areaOf(key) || `As ${role.name}`));
+      }
+      const n = row.ids.length, open = !collapsed.has(key);
       const count = n ? plural(n, 'light') : role.builtin ? 'none picked' : 'no lights yet';
-      const base = roleById(lane)?.name || 'Team colours';
-      return h('div', {class: ['cb-tl-label', !own && 'follows']},
-        h('div', {class: 'cb-tl-name'}, h('b', {title: role.name}, role.name),
-          !role.builtin && own ? h('button', {type: 'button', class: 'cb-follow-btn', title: `Same as ${roleById(S.baseLane(role.game))?.name} again (drops this lane)`,
-            'aria-label': `${role.name}: same as ${roleById(S.baseLane(role.game))?.name} again`, onClick: () => followLane(role)}, icon('link', 14)) : null),
+      const base = roleById(row.lane)?.name || 'Team colours';
+      return h('div', {class: ['cb-tl-label', 'role', !own && 'follows', isActive && 'active']},
+        h('div', {class: 'cb-tl-name'},
+          n ? h('button', {type: 'button', class: 'cb-fold', 'aria-expanded': String(open), title: open ? 'Hide its lights' : 'Show its lights',
+            'aria-label': `${open ? 'Hide' : 'Show'} the lights in ${role.name}`, onClick: () => toggleRole(key)}, icon(open ? 'chevDown' : 'chevRight', 14))
+            : h('span', {class: 'cb-fold'}),
+          h('b', {title: role.name}, role.name),
+          !role.builtin && own ? h('button', {type: 'button', class: 'cb-follow-btn', title: `Same as ${roleById(row.from)?.name} again (drops this lane)`,
+            'aria-label': `${role.name}: same as ${roleById(row.from)?.name} again`, onClick: () => followLane(key)}, icon('link', 14)) : null),
         h('span', {class: 'hint', title: own ? count : `${count}, doing what ${base} do`}, own ? count : `As ${base}`));
     }
 
     function drawTimeline() {
       view = 0;
       const ruler = h('div', {class: 'cb-track cb-ruler'});
-      const rows = data.roles.map((role) => ({role, own: Object.hasOwn(show.lanes, role.id), lane: S.laneOf(show, role)}));
-      const lanes = rows.map((x) => h('div', {class: ['cb-track', 'cb-lane', !x.own && 'follows'], dataset: {lane: x.role.id}}));
+      const rows = timelineRows();
+      const lanes = rows.map((r) => h('div', {class: ['cb-track', 'cb-lane', r.kind, !r.own && 'follows', active === r.key && r.own && 'active'], dataset: {lane: r.key}}));
       mount(tl,
         h('div', {class: 'cb-tl-label cb-tl-corner'}, h('span', {class: 'mono'}, 'sec')), ruler,
-        rows.flatMap((x, k) => [laneLabel(x), lanes[k]]),
+        rows.flatMap((r, k) => [rowLabel(r), lanes[k]]),
         h('div', {class: 'cb-head'}));
       measure();
       // ruler: a number every `lab` seconds (at least ~36px apart), small ticks between
@@ -519,21 +597,27 @@ export function render(root, {params, go}) {
       ruler.appendChild(h('div', {class: 'cb-past', style: {left: x(show.length) + 'px'}}));
       const end = h('div', {class: 'cb-end', style: {left: x(show.length) + 'px'}, title: 'Drag to change how long it lasts'}, h('span', null, secs(show.length)));
       ruler.appendChild(end);
-      rows.forEach(({role, own, lane: follows}, k) => {
-        const lane = lanes[k], id = role.id;
+      rows.forEach((row, k) => {
+        const lane = lanes[k], id = row.key;
         lane.appendChild(h('div', {class: 'cb-past', style: {left: x(show.length) + 'px'}}));
-        if (!own) {   // a ghost of the lane it follows, and a way to give it its own
-          show.lanes[follows].forEach((c) => lane.appendChild(h('div', {class: 'cb-ghost', style: {left: x(c.start) + 'px', width: Math.max(6, x(c.dur)) + 'px'}},
-            clipFill(c, pal(), 0))));
-          lane.appendChild(h('button', {type: 'button', class: 'btn btn-sm cb-own', title: `Give ${role.name} blocks of its own, starting from a copy of these`,
-            onClick: () => ownLane(role)}, icon('plus', 14, 2), `Own lane for ${role.name}`));
+        if (!row.own) {   // a ghost of what it plays now (this light's part of it), and a way to give it its own
+          const at = row.kind === 'light' && row.n ? {i: row.i, n: row.n} : null;
+          (show.lanes[row.lane] || []).forEach((c) => lane.appendChild(h('div', {class: 'cb-ghost', style: {left: x(c.start) + 'px', width: Math.max(6, x(c.dur)) + 'px'}},
+            clipFill(c, pal(), 0, at))));
+          const label = row.kind === 'role' ? `Own lane for ${row.role.name}` : 'Own blocks';
+          lane.appendChild(h('button', {type: 'button', class: 'btn btn-sm cb-own',
+            title: row.kind === 'role' ? `Give ${row.role.name} blocks of its own, starting from a copy of these`
+              : `Give ${nameOf(id)} blocks of its own, starting from a copy of what it plays now`,
+            'aria-label': row.kind === 'role' ? label : `Own blocks for ${nameOf(id)}`,
+            onClick: () => ownLane(id, row.from)}, icon('plus', 14, 2), h('span', {class: 'cb-own-text'}, label)));
           lane.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) return; if (sel) select(null); seek(clamp(timeAt(e, lane), 0, show.length)); });
+          lane.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) ownLane(id, row.from); });
           return;
         }
         show.lanes[id].forEach((c, i) => lane.appendChild(clipEl(id, i, c)));
         if (!show.lanes[id].length) {
-          lane.appendChild(h('div', {class: 'cb-lane-empty hint'}, role.builtin ? 'Double-click to add a block'
-            : 'Empty: these lights stay as they are. Double-click to add a block.'));
+          lane.appendChild(h('div', {class: 'cb-lane-empty hint'}, row.kind === 'light' ? 'Empty: this light stays as it is. Double-click to add a block.'
+            : row.role.builtin ? 'Double-click to add a block' : 'Empty: these lights stay as they are. Double-click to add a block.'));
         }
         lane.addEventListener('pointerdown', (e) => onLaneDown(e, id, lane));
         lane.addEventListener('dblclick', (e) => { if (!e.target.closest('.cb-clip')) addClip(id, snap(timeAt(e, lane)), 'glow'); });
@@ -547,7 +631,7 @@ export function render(root, {params, go}) {
       const on = sel && sel.lane === lane && sel.i === i;
       const el = h('div', {class: ['cb-clip', on && 'sel'], dataset: {i}, style: {left: x(c.start) + 'px', width: Math.max(6, x(c.dur)) + 'px'},
         role: 'button', 'aria-label': `${fxName(c.fx)}, ${secs(c.start)} to ${secs(c.start + c.dur)}`},
-      clipFill(c, pal(), 0),
+      clipFill(c, pal(), 0, fillAt(lane)),
       h('span', {class: 'cb-clip-label'}, h('b', null, fxName(c.fx)), h('span', {hidden: x(c.dur) < 78}, secs(c.dur))),
       h('span', {class: 'cb-grab l', title: 'Drag to change the start'}), h('span', {class: 'cb-grab r', title: 'Drag to change the length'}));
       return el;
@@ -585,7 +669,16 @@ export function render(root, {params, go}) {
 
     function onLaneDown(e, lane, laneEl) {
       const el = e.target.closest('.cb-clip');
-      if (!el) { if (sel) select(null); seek(clamp(timeAt(e, laneEl), 0, show.length)); return; }
+      if (!el) {
+        active = lane;
+        if (sel) select(null);
+        else {
+          tl.querySelectorAll('.active').forEach((n) => n.classList.remove('active'));
+          laneEl.classList.add('active'); laneEl.previousElementSibling?.classList.add('active');
+        }
+        seek(clamp(timeAt(e, laneEl), 0, show.length));
+        return;
+      }
       e.preventDefault();
       const i = +el.dataset.i;
       const list = show.lanes[lane];
@@ -633,9 +726,11 @@ export function render(root, {params, go}) {
       snapshot();
       const base = {glow: {c1: 'secondary', b1: 1, ease: 0.8}, breathe: {c1: 'secondary', c2: 'primary', b1: 1, b2: 0.5, rate: 2.4},
         dance: {c1: 'secondary', c2: 'primary', b1: 1, rate: 1.6}, fade: {c1: 'secondary', c2: 'primary', b1: 1, b2: 1, ease: 0.6},
+        chase: {c1: 'white', c2: 'primary', b1: 1, b2: 0.25, rate: 2, dir: 'fwd'}, sparkle: {c1: 'white', c2: 'primary', b1: 1, b2: 0.35, rate: 0.6, ease: 0.8},
         flash: {c1: 'secondary', c2: 'primary', b1: 1, b2: 0.6, rate: 1}, dark: {ease: 0.8}}[fx];
       const c = S.cleanClip({...base, fx, start: at, dur: Math.min(fx === 'dark' ? 1 : fx === 'glow' ? 2 : 4, room)});
       list.push(c);
+      active = lane;
       sel = {lane, i: 0};
       sortLane(lane);
       sel.i = list.indexOf(c);
@@ -700,10 +795,11 @@ export function render(root, {params, go}) {
       const f = FIELDS[c.fx];
       const set = (k) => (v, done = true) => {
         c[k] = v;
-        const repaint = () => { const el = tl.querySelector(`.cb-lane[data-lane="${sel.lane}"] .cb-clip[data-i="${sel.i}"] .cb-fill`); el?.replaceWith(clipFill(c, pal(), 0)); };
+        const repaint = () => { const el = tl.querySelector(`.cb-lane[data-lane="${sel.lane}"] .cb-clip[data-i="${sel.i}"] .cb-fill`); el?.replaceWith(clipFill(c, pal(), 0, fillAt(sel.lane))); };
         if (done) commit(); else { touch(); repaint(); seek(t); }
       };
-      const lane = roleById(sel.lane) || {name: 'Lane'};
+      const lane = roleById(sel.lane) || {name: nameOf(sel.lane)};
+      const solo = S.LIGHT_ID.test(sel.lane);
       mount(insp,
         h('div', {class: 'cb-insp-head'},
           h('div', null, h('div', {class: 'eyebrow'}, lane.name), h('div', {class: 'h2'}, fxName(c.fx))),
@@ -718,12 +814,17 @@ export function render(root, {params, go}) {
               Object.assign(c, S.cleanClip({...c, fx: x.id, rate: Math.max(c.rate, S.MIN_RATE[x.id] || 0)}));
               commit();
             }}, h('span', {class: ['cb-fxdot', 'fx-' + x.id]}), x.name))),
-          h('p', {class: 'hint cb-fxhint'}, S.FX.find((x) => x.id === c.fx).hint),
+          h('p', {class: 'hint cb-fxhint'}, solo && MOVES.has(c.fx) && c.fx !== 'dance'
+            ? `On one light, a ${fxName(c.fx).toLowerCase()} is a pulse. Put it on a role’s row to move through the room.`
+            : S.FX.find((x) => x.id === c.fx).hint),
           f.c1 ? colourField(f.c1, c.c1, set('c1')) : null,
           f.b1 ? slider(f.b1, c.b1, 0.05, 1, 0.05, (v) => `${Math.round(v * 100)}%`, set('b1')) : null,
           f.c2 ? colourField(f.c2, c.c2, set('c2')) : null,
           f.b2 ? slider(f.b2, c.b2, 0, 1, 0.05, (v) => `${Math.round(v * 100)}%`, set('b2')) : null,
-          f.rate ? slider(f.rate, c.rate, S.MIN_RATE[c.fx], c.fx === 'flash' ? 4 : 8, 0.1, secs, set('rate')) : null,
+          f.rate ? slider(f.rate, c.rate, S.MIN_RATE[c.fx], c.fx === 'flash' || c.fx === 'sparkle' ? 4 : 8, 0.1, secs, set('rate')) : null,
+          f.dir ? h('div', {class: 'cb-field'}, h('label', null, f.dir),
+            seg([['fwd', 'Forwards'], ['back', 'Backwards'], ['bounce', 'Back and forth']], c.dir, (v) => { snapshot(); set('dir')(v); }, 'seg-sm'),
+            h('span', {class: 'hint'}, 'In map order: each floor, left to right.')) : null,
           f.ease ? slider(f.ease, c.ease, 0, 4, 0.1, secs, set('ease')) : null,
           h('div', {class: 'cb-field cb-timing'}, h('label', null, 'Timing'),
             h('div', {class: 'cb-nums'},

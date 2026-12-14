@@ -56,6 +56,13 @@ Versions before 2.0 are the original project's.
     in team colours. Quiet rooms are hatched on the light map.
   - The Game page says when a rule is holding the lights back, and when it last did. The test buttons
     always play.
+- **A row for every light on the timeline, and motion through the room** (2.0.0b5): under each role's
+  row the editor now has a row per light, in map order, with a fold to hide them. A light plays its role's
+  blocks (shown faintly, as that light sees them) until you give it **Own blocks**. Two new blocks move
+  through the room: **Chase** sends a light from one light to the next in map order (forwards, backwards
+  or back and forth) and **Sparkle** lights them one at a time all over the house. New built-in
+  celebrations use them: **Lap of honour** and **Twinkle**. Clicking a lane picks where **Add** puts the
+  next block. Fixed: the **Own lane** button sometimes missed a click.
 - **Light roles of your own** (2.0.0b4): put lights into roles like Tree, TV strip or Ceiling, from the
   role menu on each light or the **Roles** sheet on the Lights page (up to eight). Each role is either
   team colours all game or left as it is. On the timeline every role has its own lane: a role plays the

@@ -37,8 +37,8 @@ stay in team colours. Between games, pick an ambient theme, or let the lights da
   bedroom sits games out after 10 PM.
 - **Smooth celebrations, and a timeline to make your own:** every change fades on the bulb itself and
   nothing flashes faster than about once a second. Pick a celebration for each moment (touchdown, goal,
-  kickoff, win ...), or open one in the timeline editor: drag blocks (glow, breathe, dance, fade, flash,
-  dark) on a lane for each light role, yours included, preview it on your own lights in the page, then play it for real.
+  kickoff, win ...), or open one in the timeline editor: drag blocks (glow, breathe, dance, chase, sparkle,
+  fade, flash, dark) on a row for each light role and each light, preview it on your own lights in the page, then play it for real.
 - **Leagues:** NFL, college football, NHL, NBA, WNBA, MLB, and soccer from the Premier League and MLS to
   the World Cup, with the cups and international competitions in between.
 - **Each sport celebrates its own way:** touchdowns and field goals; the goal lamp; lead changes, runs and

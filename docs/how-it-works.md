@@ -211,6 +211,8 @@ commands that use the bulb's own `transition`, so the bulb fades smoothly by its
 | Dance | Neighbouring lights trade two colours, crossfading, every 0.8 s or slower |
 | Fade | Start in one colour and drift to another across the block |
 | Flash | On and off, never faster than once every 0.8 s |
+| Chase | A light travels from one light to the next in map order (forwards, backwards or back and forth); each light it leaves settles to a second colour. One step every 0.3 s or slower |
+| Sparkle | Lights pop up one at a time in a shuffled order (every light once a round, the same order every time) and settle back |
 | Dark | Fade off |
 
 Commands to the same lights are always at least 0.3 s apart. Colours are the team's primary and
@@ -237,6 +239,15 @@ role, so it plays the Flash lane. Roles are kept in `config.json` under `roles` 
 ids like `r_tree01`); each light's role is in the Home Assistant device's `lights` map, and each
 celebration's lanes are keyed by role id. Deleting a role moves its lights back to the built-in role of
 the same kind and drops its lanes.
+
+**A row for every light.** Under each role's row the editor lists that role's lights, in map order. A
+light plays its role's blocks until you give it **Own blocks**, which starts from a copy of what it was
+playing; its own lane is kept under the light's entity id (`light.kitchen_pendant`) in the celebration's
+lanes. Lights that play the same lane play it together: a dance alternates across them and a chase runs
+through them in map order, so a light with blocks of its own drops out of its role's chase. A show
+command is for every light on its lane or for `part: [k, m]`, lights k, k + m, k + 2m … in map order
+(dance uses `[0, 2]` and `[1, 2]`; a chase step on a lane of n lights is `[i, n]`), so the Python player
+and the browser preview need to know how many lights play each lane.
 
 **Which lights join in** is chosen per moment, with the button beside each one on the Celebrations page.
 A penalty flag can light just the basement while a touchdown lights the whole house. A light that sits a

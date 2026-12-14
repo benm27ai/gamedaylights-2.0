@@ -300,13 +300,14 @@ class HomeAssistant(SceneDriver):
 
     # ---- effects ----
     def groups(self, show, skip=()):
-        """[(lane, game, lights in map order)]: which lights play which of the show's lanes. Roles that play
-        the same lane play it together (a dance alternates across all of them). skip: lights sitting it out."""
+        """[(lane, game, lights in map order)]: which lights play which of the show's lanes. A light with a lane
+        of its own plays that; the rest play their role's. Roles that play the same lane play it together (a
+        dance alternates across all of them, a chase runs through all of them). skip: lights sitting it out."""
         out = {}
         for r in self.roles:
-            ids = [i for i, x in self.role_of.items() if x == r["id"] and i not in skip]
-            if ids:
-                out.setdefault((shows.lane_of(show, r), r["game"]), []).extend(ids)
+            for i, x in self.role_of.items():
+                if x == r["id"] and i not in skip:
+                    out.setdefault((shows.lane_for(show, i, r), r["game"]), []).append(i)
         return [(lane, game, self.ordered(ids)) for (lane, game), ids in out.items()]
 
     def effect(self, eff, palette, home, show=None, length=None, skip=()):
@@ -317,8 +318,12 @@ class HomeAssistant(SceneDriver):
             return
         show = shows.clean(show, keep_id=True)
         groups = self.groups(show, set(skip) | self.quiet)
-        plan = shows.compile(show, palette, shows.play_length(show, eff.length) if length is None else length,
-                             loop={lane for lane, game, _ in groups if game == "team"} | {"team"})
+        total = shows.play_length(show, eff.length) if length is None else length
+        loop = {lane for lane, game, _ in groups if game == "team"} | {"team"}
+
+        def make(sizes):   # the plan, for this many lights on each lane (a chase goes from one to the next)
+            return shows.compile(show, palette, total, loop=loop, sizes=sizes)
+        plan = make({lane: len(ids) for lane, _, ids in groups})
         self.home = home
         self.gen += 1
         for lane, game, ids in groups:
@@ -326,7 +331,7 @@ class HomeAssistant(SceneDriver):
                 continue
             if game == "asis":
                 if lane not in self.flashing:
-                    threading.Thread(target=self._flash, args=(plan, lane, ids), daemon=True).start()
+                    threading.Thread(target=self._flash, args=(make, lane, ids), daemon=True).start()
             elif self.active:
                 threading.Thread(target=self._effect, args=(plan, self.gen, lane, ids), daemon=True).start()
 
@@ -370,15 +375,15 @@ class HomeAssistant(SceneDriver):
         for c in plan["lanes"][lane]:
             if not self._wait(t0 + c["t"], gen):
                 return
-            self._send(ids if c["part"] is None else ids[c["part"]::2], c)
+            self._send(part(ids, c), c)
         if not self._wait(t0 + plan["ends"][lane], gen):
             return
         if plan["end"] == "team" and self.home:
             self.look(ids, self.home, transition=1.5)   # blend back, don't jump
 
-    def _flash(self, plan, lane, flash):
+    def _flash(self, make, lane, flash):
         """One lane on lights left as they are: the ones that are on right now (and switches, on or not), then
-        each one goes back to exactly how it was."""
+        each one goes back to exactly how it was. make(sizes): the plan, for the lights that join in."""
         self.flashing.add(lane)
         try:
             now = self.api.switchables()
@@ -386,11 +391,12 @@ class HomeAssistant(SceneDriver):
                       if i in now and (now[i]["state"] == "on" or i.startswith("switch."))}
             if not before:
                 return
-            ids = list(before)
+            ids = [i for i in flash if i in before]   # still in map order
+            plan = make({lane: len(ids)})
             t0 = time.time()
             for c in plan["lanes"][lane]:
                 self._wait(t0 + c["t"])
-                self._send(ids if c["part"] is None else ids[c["part"]::2], c, self.kinds)
+                self._send(part(ids, c), c, self.kinds)
             self._wait(t0 + plan["ends"][lane])
             for i, s in before.items():
                 if i.startswith("switch.") or self.kinds.get(i) == "onoff":
@@ -429,6 +435,11 @@ CATALOG_TPL = """{%- set ns = namespace(e=[], f=[], a=[], l=[]) -%}
 {%- for a in areas() -%}{%- set ns.a = ns.a + [[a, area_name(a), floor_id(a)]] -%}{%- endfor -%}
 {%- for x in labels() -%}{%- set ns.l = ns.l + [[x, label_name(x)]] -%}{%- endfor -%}
 {{ {"e": ns.e, "f": ns.f, "a": ns.a, "l": ns.l} | to_json }}"""
+
+
+def part(ids, c):
+    """The lights a show command is for: all of them, or (part [k, m]) lights k, k + m ... in map order."""
+    return ids if c["part"] is None else ids[c["part"][0]::c["part"][1]]
 
 
 def kind(st):

@@ -307,6 +307,28 @@ class TestHomeAssistant(unittest.TestCase):
         self.assertEqual(L["light.bulb"]["attributes"]["hs_color"], [30, 80])   # left as it was, afterwards
         d.release()
 
+    def test_a_light_of_its_own_and_a_chase(self):
+        d = ha.HomeAssistant({"id": "h", "type": "homeassistant", "host": self.fake.host, "key": TOKEN, "lights": {
+            "light.lamp": "team", "light.strip": "team", "light.bulb": "team"}}, self.state)
+        d.start()
+        d.place = lambda: {"light.bulb": 0, "light.lamp": 1, "light.strip": 2}   # map order: bulb, lamp, strip
+        pal = {"hue": [(0, 34, 68), (105, 190, 40)]}
+        show = shows.clean({"length": 1.2, "lanes": {
+            "team": [{"start": 0, "dur": 1.2, "fx": "chase", "rate": 0.9, "c1": "#ffffff", "c2": "primary", "b2": 0.2}],
+            "light.lamp": [{"start": 0, "dur": 1.2, "fx": "glow", "c1": "#ff0000", "ease": 0}]}})
+        self.assertEqual(sorted(d.groups(show)), [("light.lamp", "team", ["light.lamp"]),
+                                                 ("team", "team", ["light.bulb", "light.strip"])])
+        d.take_over()
+        n = len(self.fake.calls)
+        d.effect(Effect("touchdown", 5), pal, pal, show=show)
+        time.sleep(1.0)
+        sent = [(b["entity_id"], tuple(b.get("rgb_color") or ())) for s, b in self.fake.calls[n:] if s == "turn_on"]
+        self.assertIn((["light.lamp"], (255, 0, 0)), sent)                      # its own lane
+        heads = [ids for ids, rgb in sent if rgb == (255, 255, 255)]
+        self.assertEqual(heads[:2], [["light.bulb"], ["light.strip"]])          # the chase, one light at a time
+        self.assertFalse(any("light.lamp" in ids for ids in heads))             # it skips the light with its own lane
+        d.release()
+
     def test_interrupt_stops_a_celebration(self):
         d = self.driver({"light.lamp": "team"})
         d.take_over()
@@ -411,7 +433,8 @@ class TestLightPicker(unittest.TestCase):
                                    "light.white": "white"})
         show = {"length": 2, "lanes": {"flash": [{"start": 0, "dur": 1.6, "fx": "flash", "c1": "secondary", "b1": 1,
                                                   "c2": "secondary", "b2": 0.2, "rate": 0.8}]}}
-        d._flash(shows.compile(show, {"hue": [(0, 34, 68), (105, 190, 40)]}), "flash", [i for i in d.flash_ids if i != "light.white"])
+        d._flash(lambda sizes: shows.compile(show, {"hue": [(0, 34, 68), (105, 190, 40)]}, sizes=sizes), "flash",
+                 [i for i in d.flash_ids if i != "light.white"])
         calls = self.fake.calls
         self.assertIn(("turn_on", {"entity_id": "switch.goal_lamp"}), calls)   # off switch blinks on...
         self.assertEqual(self.fake.lights["switch.goal_lamp"]["state"], "off")   # ...and ends as it was

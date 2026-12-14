@@ -86,6 +86,33 @@
       }
     },
     {
+      "id": "lap", "name": "Lap of honour", "about": "A bright light runs through the house, back and forth, then everyone glows.",
+      "length": 10, "end": "team",
+      "lanes": {
+        "team": [
+          {"start": 0, "dur": 4, "fx": "chase", "c1": "white", "b1": 1, "c2": "primary", "b2": 0.25, "rate": 1.6},
+          {"start": 4, "dur": 3.6, "fx": "chase", "c1": "secondary", "b1": 1, "c2": "primary", "b2": 0.35, "rate": 1.2, "dir": "bounce"},
+          {"start": 7.6, "dur": 2.4, "fx": "glow", "c1": "secondary", "b1": 1, "ease": 1}
+        ],
+        "flash": [
+          {"start": 0, "dur": 4, "fx": "chase", "c1": "secondary", "b1": 1, "c2": "primary", "b2": 0.4, "rate": 2}
+        ]
+      }
+    },
+    {
+      "id": "twinkle", "name": "Twinkle", "about": "Lights sparkle all over the house in the second colour, then settle.",
+      "length": 8, "end": "team",
+      "lanes": {
+        "team": [
+          {"start": 0, "dur": 6, "fx": "sparkle", "c1": "secondary", "b1": 1, "c2": "primary", "b2": 0.35, "rate": 0.5, "ease": 1},
+          {"start": 6, "dur": 2, "fx": "glow", "c1": "primary", "b1": 1, "ease": 1.2}
+        ],
+        "flash": [
+          {"start": 0.5, "dur": 4, "fx": "sparkle", "c1": "white", "b1": 1, "c2": "primary", "b2": 0.5, "rate": 0.8}
+        ]
+      }
+    },
+    {
       "id": "classic", "name": "Classic", "about": "The original flashing style, slowed to a comfortable pace.",
       "length": 12, "end": "team",
       "lanes": {
