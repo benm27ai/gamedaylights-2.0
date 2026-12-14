@@ -10,6 +10,7 @@ import {api, act, toast} from '../api.js';
 import {seg, toggle, empty, check, swatch, sheet} from '../components.js';
 import {rgbToHex} from '../color.js';
 import * as S from '../shows.js';
+import {fits, defaultRole, roleHint, roleMark, editRoles, settle} from '../roles.js';
 import {createPlan, rank, arrange} from '../floorplan.js';
 import {planData, floorsOf, painter, liveState} from './lightmap.js';
 
@@ -149,10 +150,10 @@ export function render(root, {params, go}) {
     h('optgroup', {label: 'Built in'}, built.map(opt)));
   }
 
-  // A tab per sport you follow, then "Every game", then the library of celebrations. Each moment has a switch:
-  // off, nothing plays for it and the lights carry on as they were.
+  // A tab per sport you follow, then "Every game", then who does what (your lights' roles) and the library of
+  // celebrations. Each moment has a switch: off, nothing plays for it and the lights carry on as they were.
   let tab = localStorage.getItem('gdl.cb.tab') || '';
-  const LIB = 'library';
+  const LIB = 'library', WHO = 'lights';
   const tabId = (id) => 'cb-tab-' + id.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
   function drawList() {
@@ -163,7 +164,7 @@ export function render(root, {params, go}) {
       if (!g) groups.push(g = {name: m.group, items: []});
       g.items.push(m);
     }
-    const tabs = [...groups.map((g) => ({id: g.name, name: g.name, g})), {id: LIB, name: 'Library'}];
+    const tabs = [...groups.map((g) => ({id: g.name, name: g.name, g})), {id: WHO, name: 'Lights'}, {id: LIB, name: 'Library'}];
     const cur = tabs.find((t) => t.id === tab) || tabs[0];
     const pick = (id) => {
       tab = id;
@@ -181,10 +182,10 @@ export function render(root, {params, go}) {
     }});
     const drawTabs = () => mount(tabBar, tabs.map((t) => {
       const n = t.g?.items.length, on = t.g?.items.filter((m) => m.on).length;
-      const count = t.g ? (on < n ? `${on}/${n}` : null) : String(data.shows.filter((s) => s.id !== 'none').length);
-      return h('button', {type: 'button', role: 'tab', id: tabId(t.id), class: ['cb-tab', !t.g && 'lib'], 'aria-selected': String(t === cur),
+      const count = t.g ? (on < n ? `${on}/${n}` : null) : t.id === WHO ? String(allLights().length) : String(data.shows.filter((s) => s.id !== 'none').length);
+      return h('button', {type: 'button', role: 'tab', id: tabId(t.id), class: ['cb-tab', t.id === WHO && 'right'], 'aria-selected': String(t === cur),
         'aria-controls': 'cb-tabpanel', tabindex: t === cur ? '0' : '-1', title: t.g && on < n ? `${on} of ${n} moments on` : null, onClick: () => pick(t.id)},
-      t.g ? null : icon('layers', 15), h('span', null, t.name), count ? h('span', {class: 'cb-tab-n num'}, count) : null);
+      t.g ? null : icon(t.id === WHO ? 'bulb' : 'layers', 15), h('span', null, t.name), count ? h('span', {class: 'cb-tab-n num'}, count) : null);
     }));
     drawTabs();
 
@@ -202,13 +203,13 @@ export function render(root, {params, go}) {
         h('div', null, 'No lights are picked yet, so celebrations have nothing to play on. ', h('a', {href: '#/lights'}, 'Pick your lights'), '.')) : null,
       tabBar,
       h('div', {class: 'cb-tabpanel', id: 'cb-tabpanel', role: 'tabpanel', 'aria-labelledby': tabId(cur.id)},
-        cur.g ? sportPanel(cur.g, p, drawTabs) : library(p),
+        cur.g ? sportPanel(cur.g, p, drawTabs, pick) : cur.id === WHO ? whoDoesWhat() : library(p),
         !groups.length ? h('div', {class: 'notice', style: 'margin-top:16px'}, icon('info', 16),
           h('div', null, 'Follow a team to pick what plays when it scores. ', h('a', {href: '#/teams'}, 'Your teams'), '.')) : null)));
   }
 
   /** One sport's moments: a switch, what plays, which lights join in, open it on the timeline, try it. */
-  function sportPanel(g, p, drawTabs) {
+  function sportPanel(g, p, drawTabs, pick) {
     const every = g.name === 'Every game';
     const row = (m) => {
       const s = shownFor(m);
@@ -258,7 +259,117 @@ export function render(root, {params, go}) {
         countEl),
       h('div', {class: 'cb-m-head', 'aria-hidden': 'true'}, h('span', {class: 'c-moment'}, 'Moment'), h('span', {class: 'c-plays'}, 'Celebration'),
         allLights().length ? h('span', {class: 'c-lights'}, 'Lights') : null),
-      h('div', {class: 'cb-moment-list'}, g.items.map(row)));
+      h('div', {class: 'cb-moment-list'}, every ? lookRow(pick) : null, g.items.map(row)));
+  }
+
+  /** "During the game": team-colour lights wear the team's colours all game, or every light stays as it is
+   * until a celebration plays (cfg game_look). */
+  function lookRow(pick) {
+    const sub = h('span', {class: 'cb-m-sub'});
+    const input = h('input', {type: 'checkbox', role: 'switch', 'aria-label': 'During the game: team colours', onChange: async (e) => {
+      const v = e.target.checked;
+      data.game_look = v;
+      paint();
+      const j = await act('settings', {game_look: v});
+      if (!j) { data.game_look = !v; paint(); }
+    }});
+    const el = h('div', {class: 'cb-moment cb-look'},
+      h('label', {class: 'switch cb-m-switch'}, input, h('span', {class: 'track'})),
+      h('div', {class: 'cb-m-text'}, h('b', null, 'During the game'), sub),
+      h('button', {type: 'button', class: 'btn btn-ghost btn-sm cb-look-who', onClick: () => pick(WHO)}, icon('bulb', 15), 'Who does what'));
+    const paint = () => {
+      const on = data.game_look !== false;
+      input.checked = on;
+      el.classList.toggle('off', !on);
+      mount(sub, on
+        ? `Lights in a team-colours role wear your team’s colours from ${data.pregame_minutes ?? 60} minutes before the start to the end. The rest stay as they are.`
+        : 'Off: every light stays as it is until a celebration plays, then goes back to how it was.');
+    };
+    paint();
+    return el;
+  }
+
+  /** Who does what: your lights, role by role, with a menu on each to move it, and the Roles sheet. */
+  function whoDoesWhat() {
+    const head = h('div', {class: 'cb-lib-head cb-who-head'},
+      h('div', {class: 'titles'}, h('div', {class: 'h2'}, 'Who does what'),
+        h('p', {class: 'hint'}, 'Each light you picked is in a role. A role has a look during the game and a lane in every celebration, so lights in the same role move together.')),
+      h('div', {class: 'actions'},
+        h('a', {class: 'btn btn-ghost btn-sm', href: '#/lights'}, icon('check', 15), 'Pick lights'),
+        cat && data.ha ? h('button', {class: 'btn btn-sm', onClick: () => openRoles()}, icon('sliders', 15), 'Roles') : null));
+    if (!data.ha || !cat) {
+      return h('div', {class: 'cb-who'}, head, h('div', {class: 'notice'}, icon('info', 16), h('div', null, !data.ha
+        ? ['Connect Home Assistant first: your lights come from it. ', h('a', {href: '#/settings/connections'}, 'Connections'), '.']
+        : 'Home Assistant isn’t answering right now, so your lights can’t be listed. Try again in a moment.')));
+    }
+    const picks = picksNow();
+    const playing = (i) => {
+      const r = roleById(picks[i]);
+      return r && fits(r, entity(i)) ? r.id : defaultRole(entity(i));
+    };
+    const ids = Object.keys(picks).filter((i) => entity(i));
+    const areaName = (a) => cat.areas.find((x) => x.id === a)?.name || 'No room';
+    const lightRow = (i) => {
+      const e = entity(i), cur = roleById(playing(i));
+      const sel = h('select', {'aria-label': `Role for ${e.name}`, onChange: (ev) => {
+        const v = ev.target.value;
+        if (v === '+new') { ev.target.value = cur.id; return openRoles(e); }
+        setRoles({[i]: v});
+      }},
+      data.roles.filter((r) => fits(r, e)).map((r) => h('option', {value: r.id, selected: r.id === cur.id}, r.name)),
+      data.roles.filter((r) => !r.builtin).length < S.MAX_ROLES ? h('option', {value: '+new'}, 'New role…') : null);
+      return h('div', {class: 'cb-who-row'}, swatch(e, 'sm'),
+        h('div', {class: 'cb-who-name'}, h('span', {class: 'ellipsis'}, e.name), h('span', {class: 'faint xs ellipsis'}, areaName(e.area))),
+        h('label', {class: ['role-pick', cur.game], title: roleHint(cur)}, roleMark(cur), sel, icon('chevDown', 14)));
+    };
+    return h('div', {class: 'cb-who'}, head,
+      !ids.length ? h('div', {class: 'notice'}, icon('info', 16),
+        h('div', null, 'No lights picked yet. ', h('a', {href: '#/lights'}, 'Pick the lights'), ' GamedayLights can use, then come back to say what each one does.')) : null,
+      h('div', {class: 'cb-who-grid'}, data.roles.map((r) => {
+        const mine = ids.filter((i) => playing(i) === r.id).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+        return h('section', {class: 'panel cb-role'},
+          h('div', {class: 'cb-role-head'}, h('span', {class: ['role-icon', r.game]}, roleMark(r)),
+            h('div', {class: 'titles'}, h('b', null, r.name), h('span', {class: 'hint'}, roleHint(r))),
+            h('span', {class: 'faint xs num'}, plural(mine.length, 'light'))),
+          mine.length ? h('div', {class: 'cb-role-lights'}, mine.map(lightRow))
+            : h('p', {class: 'hint cb-role-empty'}, 'No lights in it yet. Move one here with the menu beside it.'));
+      })));
+  }
+
+  /** Your picks as Home Assistant has them: entity -> role id. */
+  const picksNow = () => Object.fromEntries((cat?.entities || []).filter((e) => e.role).map((e) => [e.id, e.role]));
+
+  /** Move lights into roles (changes: entity -> role id), save, and redraw. Nothing changes on the lights. */
+  async function setRoles(changes) {
+    const picks = {...picksNow(), ...changes};
+    for (const e of cat.entities) if (e.id in changes) e.role = changes[e.id];
+    relight();
+    drawList();
+    try {
+      await api('devices/update', {id: cat.device, lights: picks});
+    } catch (e) {
+      toast(`Couldn’t save: ${e.message}`, 'bad');
+    }
+  }
+
+  /** data.lights (role -> lights) again, from the picks. */
+  function relight() {
+    const picks = picksNow();
+    const playing = (i) => { const r = roleById(picks[i]); return r && fits(r, entity(i)) ? r.id : defaultRole(entity(i)); };
+    data.lights = Object.fromEntries(data.roles.map((r) => [r.id, Object.keys(picks).filter((i) => playing(i) === r.id)]));
+  }
+
+  /** The Roles sheet. assign: a light to put in the role it adds. */
+  function openRoles(assign = null) {
+    const picks = picksNow();
+    editRoles({allRoles: data.roles, picks, assign, onSaved: (next, put) => {
+      const old = data.roles;
+      data.roles = next;
+      let changed = settle(picks, next, old, entity);
+      if (put && fits(next.find((r) => r.id === put[1]), entity(put[0]))) { picks[put[0]] = put[1]; changed = true; }
+      toast('Roles saved.', 'ok');
+      if (changed) setRoles(picks); else { relight(); drawList(); }
+    }});
   }
 
   /** Every celebration: yours first, then the built-in ones. */

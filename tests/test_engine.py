@@ -187,6 +187,50 @@ class TestTeamSettings(unittest.TestCase):
         e, played, _ = self.run_game(cfg, state, script, secs=6)
         self.assertEqual([k for _, k in played], ["td"], played)   # no kickoff, no win: the touchdown still plays
 
+    def test_team_look_off(self):
+        """"During the game" off: every moment still plays, but the lights are only taken while one does."""
+        cfg, state = self.setup_cfg()
+        cfg.update(game_look=False)
+        script = [(0, "pre", 0, 0, False), (0.5, "in", 0, 0, False), (2.5, "in", 7, 0, False),
+                  (3.0, "post", 7, 0, True)]
+        seen = []
+        threading.Timer(1.2, lambda: seen.append(sorted(d.id for d in e_ref[0].devices if d.active))).start()
+        e_ref = []
+        orig = eng.Engine.__init__
+
+        def init(self, *a, **k):
+            orig(self, *a, **k)
+            e_ref.append(self)
+        eng.Engine.__init__ = init
+        try:
+            e, played, active = self.run_game(cfg, state, script, secs=10)
+        finally:
+            eng.Engine.__init__ = orig
+        self.assertEqual([k for _, k in played], ["kickoff", "td", "win"], played)
+        self.assertEqual(seen, [[]])                          # between moments: nothing taken
+        self.assertEqual(active, [["p", "q"]] * 3)            # each moment: taken while it plays
+        self.assertFalse(any(d.active for d in e.devices))   # and handed back
+
+    def test_team_look_switched_off_mid_game(self):
+        cfg, state = self.setup_cfg()
+        script = [(0, "pre", 0, 0, False), (0.5, "in", 0, 0, False), (5.0, "post", 0, 0, True)]
+        seen, e_ref = [], []
+        orig = eng.Engine.__init__
+
+        def init(self, *a, **k):
+            orig(self, *a, **k)
+            e_ref.append(self)
+        eng.Engine.__init__ = init
+        snap = lambda: seen.append(sorted(d.id for d in e_ref[0].devices if d.active))
+        threading.Timer(2.2, snap).start()
+        threading.Timer(2.5, lambda: cfg.update(game_look=False)).start()
+        threading.Timer(3.2, snap).start()
+        try:
+            self.run_game(cfg, state, script, secs=4)
+        finally:
+            eng.Engine.__init__ = orig
+        self.assertEqual(seen, [["p", "q"], []])   # team colours, then back to how they were
+
     def test_skip_next_game_and_pause(self):
         cfg, state = self.setup_cfg()
         script = [(0, "pre", 0, 0, False), (0.5, "in", 0, 0, False), (1.5, "in", 7, 0, False),

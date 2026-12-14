@@ -67,7 +67,7 @@ function drawChrome() {
   const now = app.querySelector('#side-now');
   if (now) {
     const g = s.game;
-    const what = s.paused_until || s.rules?.vacation ? 'Vacation mode' : s.playing ? s.playing : g && g.state === 'in' ? 'Team colours'
+    const what = s.paused_until || s.rules?.vacation ? 'Vacation mode' : s.playing ? s.playing : g && g.state === 'in' ? (s.game_look === false ? 'As they are' : 'Team colours')
       : g ? 'Waiting for kickoff' : s.theme_now || 'Resting';
     const live = !!(s.playing || (g && g.state === 'in'));
     mount(now,

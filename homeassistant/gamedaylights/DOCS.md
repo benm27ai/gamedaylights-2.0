@@ -19,8 +19,11 @@ Your lights celebrate when your team scores, at the moment you see it on your TV
 The add-on uses the host network so it can find Twinkly lights and stream to them. It serves its own page
 on port **8471**; make sure nothing else on the host uses that port.
 
-Each picked light has a **role**. **Team colours** and **Flash on scores** are built in; the **Roles**
-button on the Lights page adds your own, like Tree or TV strip, and each one gets its own lane on the
+Picking a light on the **Lights** page only lets GamedayLights use it: it never changes the light, even
+during a game (a light picked mid-game joins in from the next one). What each light does is set on the
+**Celebrations** page. Under its **Lights** tab, each picked light has a **role**. **Team colours** and
+**Flash on scores** are built in; the **Roles** button adds your own, like Tree or TV strip, and each one
+gets its own lane on the
 Celebrations timeline. Each light has a row there too, so one lamp can do something different, and the
 **Chase** and **Sparkle** blocks move from light to light in the order they sit on your map. A block's
 colour can be **Current** (each light as it was when the celebration began), and each celebration sets
@@ -32,8 +35,11 @@ to zoom the timeline.
 A **Who has the ball** role (football) shows your colours while your team has the ball and the other
 team's while they do.
 
-The **Celebrations** page has a tab for each sport you follow, then **Every game** and the **Library**.
-Each moment has a switch: off, nothing plays for it and the lights carry on as they were.
+The **Celebrations** page has a tab for each sport you follow, then **Every game**, **Lights** and the
+**Library**. Each moment has a switch: off, nothing plays for it and the lights carry on as they were.
+**During the game**, at the top of Every game, is the game-long look: on, team-colour lights wear your
+team's colours from an hour before the start to the end; off, every light stays as it is until a
+celebration plays.
 
 Football teams get a short, calm celebration on each of their first downs (**Chains**). Change it on the
 Celebrations page, or switch first downs off there or in **Teams > Every game**.

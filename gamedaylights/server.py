@@ -144,7 +144,7 @@ class App:
                          if e.status.get("next_game") else None, "cal": e.status["cal_msg"], "pending_taps": len(e.status["taps"]),
             "tap_label": lg.tap_label, "tap_help": lg.tap_help, "period_label": lg.period_label,
             "periods": lg.periods, "has_clock": lg.has_clock, "clock_up": lg.clock_up,
-            "theme": cfg["theme"], "theme_now": e.status["theme_now"], "themes": THEMES,
+            "theme": cfg["theme"], "theme_now": e.status["theme_now"], "themes": THEMES, "game_look": cfg["game_look"],
             "playing": e.status["playing"],
             "devices": [d.status() for d in e.devices],
             "ha": self.ha_status(),
@@ -191,7 +191,7 @@ class App:
                 "lights": {r["id"]: [i for i, x in picks.items() if (x if x in known else "flash") == r["id"]] for r in rs},
                 "pixels": [{"id": x["id"], "name": x.get("name") or "Twinkly"} for x in cfg["devices"]
                            if x["type"] == "twinkly" and x.get("enabled", True)],
-                "map": lightmap.get(cfg), "ha": d.get("id"),
+                "map": lightmap.get(cfg), "ha": d.get("id"), "game_look": cfg["game_look"], "pregame_minutes": cfg["pregame_minutes"],
                 "fx": list(shows.FX), "min_rate": shows.MIN_RATE, "max_length": shows.MAX_LENGTH}
 
     def house_rules(self, fresh=True):
@@ -387,7 +387,8 @@ def make_handler(app):
                 cfg.update(teams=list(dict.fromkeys(teams)))
                 log("teams now:", ", ".join(cfg["teams"]) or "none")
             elif p == "/api/settings":
-                for k in ("celebrate_opp", "flags", "first_downs", "viz", "viz_album", "pregame_minutes", "after_win_hours", "setup_done", "shuffle_minutes"):
+                for k in ("celebrate_opp", "flags", "first_downs", "viz", "viz_album", "pregame_minutes", "after_win_hours", "setup_done",
+                          "shuffle_minutes", "game_look"):
                     if k in b:
                         cfg[k] = b[k]
                 cfg.save()

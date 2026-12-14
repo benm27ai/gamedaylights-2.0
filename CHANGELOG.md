@@ -56,6 +56,19 @@ Versions before 2.0 are the original project's.
     in team colours. Quiet rooms are hatched on the light map.
   - The Game page says when a rule is holding the lights back, and when it last did. The test buttons
     always play.
+- **Picking a light never changes it; what each light does is set on the Celebrations page** (2.0.0b9):
+  - The **Lights** page only picks which lights GamedayLights may use. The role menus and the Roles button
+    moved to a new **Lights** tab on the Celebrations page ("Who does what"), with each role's lights and a
+    menu on each light to move it. A new pick starts in Team colours (colour lights) or Flash on scores.
+  - **Picking or unpicking a light during a game no longer makes every light blink.** Before, each change
+    put all your lights back to how they were and then into team colours again, and a light you had just
+    ticked changed colour straight away. Now the lights still in the team look aren't touched, an unpicked
+    light goes back to how it was, and a newly picked light waits for the next game. Twinkly lights carry on
+    untouched too.
+  - **During the game**, a new switch at the top of Celebrations > Every game: on (as before), team-colour
+    lights wear your team's colours from an hour before the start to the end; off, every light stays as it
+    is during the game, and a celebration takes the lights only while it plays. The Game page and sidebar say
+    "As they are" when it's off.
 - **A tidier Celebrations page, with an on/off switch for every moment** (2.0.0b8):
   - **A tab for each sport** you follow (Football, Hockey, Soccer ...), then **Every game** (their score,
     win, loss) and the **Library** of celebrations. The page opens on the tab you last used.

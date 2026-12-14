@@ -139,6 +139,7 @@ class HomeAssistant(SceneDriver):
         self.assign()
         self.gen, self.flashing, self.home = 0, set(), None   # flashing: lanes of lights left as they are, playing
         self.ball = None           # the palette of the team with the ball (football), None: not known
+        self.later = None          # (role_of, team_ids, ball_ids) with lights picked mid-game, for the next game
         self.place = dict          # () -> {light: rank on the map}; the engine points it at the light map
         self.quiet = set()         # lights in a quiet room right now (house rules): left alone
         self.speaker_ids = list(cfg.get("speakers") or [])
@@ -234,6 +235,30 @@ class HomeAssistant(SceneDriver):
             log(f"{self.name}: saved {len(self.saved)} light(s)")
         self.active = True
 
+    def adopt(self, old):
+        """Carry on from the device this one replaces mid-game, when your picks or roles changed: the lights
+        still in the team look stay exactly as they are (no blink), ones no longer in it go back to how they
+        were, and lights that are new to it wait for the next game, so picking a light never changes it."""
+        old.gen += 1   # its celebration, if one is playing, stops
+        saved = dict(old.saved or {})
+        keep = set(self.team_ids)
+        for i, s in saved.items():
+            if i not in keep:
+                for service, body in restore_calls(i, s):
+                    self._call(service, body)
+        self.saved = {i: s for i, s in saved.items() if i in keep}
+        new = [i for i in self.team_ids if i not in saved and i not in old.quiet]
+        if new:
+            self.later = (dict(self.role_of), list(self.team_ids), list(self.ball_ids))
+            self.role_of = {i: r for i, r in self.role_of.items() if i not in new}
+            self.team_ids = [i for i in self.team_ids if i not in new]
+            self.ball_ids = [i for i in self.ball_ids if i not in new]
+        self.active, self.home, self.ball, self.quiet = True, old.home, old.ball, set(old.quiet)
+        gone = len(saved) - len(self.saved)
+        log(f"{self.name}: your lights changed mid-game"
+            + (f", {gone} back to how they were" if gone else "")
+            + (f", {len(new)} new one(s) join in from the next game" if new else ""))
+
     def ordered(self, ids, skip=()):
         """ids in map order, without the ones sitting this out."""
         return [i for i in lightmap.arrange(ids, self.place()) if i not in skip]
@@ -312,6 +337,9 @@ class HomeAssistant(SceneDriver):
             self.saved = None
             log(f"{self.name}: lights back to how they were")
         self.active = False
+        if self.later:   # lights picked during the game: they join in from now on
+            self.role_of, self.team_ids, self.ball_ids = self.later
+            self.later = None
 
     def interrupt(self):
         self.gen += 1

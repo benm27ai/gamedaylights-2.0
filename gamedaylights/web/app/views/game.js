@@ -189,7 +189,7 @@ export function render(root, {go}) {
     const g = s.game, ha = s.ha || {};
     const pixels = s.devices.filter((d) => d.kind === 'pixels');
     const away = !!(s.paused_until || s.rules?.vacation);
-    const what = s.playing || (away ? 'Vacation mode' : g && g.state === 'in' ? 'Team colours' : g ? 'Team colours at kickoff' : s.theme_now || (s.theme ? 'Starting theme…' : 'Resting'));
+    const what = s.playing || (away ? 'Vacation mode' : g && g.state === 'in' ? (s.game_look === false ? 'As they are until something happens' : 'Team colours') : g ? (s.game_look === false ? 'As they are' : 'Team colours at kickoff') : s.theme_now || (s.theme ? 'Starting theme…' : 'Resting'));
     const skipping = s.next_game && s.skipped === s.next_game.id && !g;
     // lights per role: the built-in two, then yours ("2 TV backlights")
     const bits = [

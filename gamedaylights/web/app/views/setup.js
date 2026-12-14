@@ -119,7 +119,7 @@ export function render(root, {params, go}) {
   // ---------------------------------------------------------------- 2. lights
   async function lights() {
     const box = h('div');
-    mount(main, head('Pick your game-day lights', 'Colour lights show team colours; any light can flash when your team scores. Search, or tick a whole room at once.'), box);
+    mount(main, head('Pick the lights GamedayLights can use', 'Ticking a light doesn’t change it. What each one does is up to you, later, on the Celebrations page, and you can change these picks any time in Lights.'), box);
     if (!haOk()) {
       mount(box, h('div', {class: 'su-card'}, h('span', {class: 'su-card-icon'}, icon('link', 18)),
         h('div', null, h('b', null, 'Home Assistant isn’t connected'), h('p', {class: 'hint'}, 'The lights come from Home Assistant. Go back a step to connect it, or skip and pick them later.'))));
@@ -199,7 +199,7 @@ export function render(root, {params, go}) {
       h('div', {class: 'su-summary panel'},
         line(haOk(), haOk() ? 'Home Assistant connected' : 'Home Assistant not connected', haOk() ? null : 'Connect it in Settings, under Connections.'),
         line(!!st.ha?.picked, st.ha?.picked ? `${plural(st.ha.picked, 'light')} picked` : 'No lights picked yet',
-          st.ha?.picked ? `${st.ha.team} in team colours, ${st.ha.flash} flash on scores` : 'Pick them any time, in Lights.'),
+          st.ha?.picked ? 'Say what each one does on the Celebrations page, under Lights.' : 'Pick them any time, in Lights.'),
         line(!!keys.length, keys.length ? plural(keys.length, 'team') : 'No teams yet', keys.length ? keys.map((k) => team(k).name).join(', ') : 'Add them in Teams.',
           keys.length ? h('div', {class: 'su-plates'}, keys.slice(0, 5).map((k) => plate(team(k), 30))) : null),
         line(!!preset, preset ? `${preset.label.split(' (')[0]}, ${preset.delay} s behind` : 'TV delay not set', 'Snap! taps on game day fine-tune it.')),

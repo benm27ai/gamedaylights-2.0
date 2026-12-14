@@ -403,6 +403,64 @@ class TestHomeAssistant(unittest.TestCase):
         d.release()
 
 
+    def test_picks_changed_mid_game(self):
+        """Picking or unpicking a light during a game: the rest stay exactly as they are, an unpicked light goes
+        back to how it was, and a newly picked one is left alone until the next game."""
+        pal = {"hue": [(0, 34, 68), (105, 190, 40)]}
+        old = self.driver({"light.lamp": "team", "light.strip": "team"})
+        old.take_over()
+        old.team(pal)
+        L = self.fake.lights
+        self.assertEqual(L["light.strip"]["state"], "on")
+        new = self.driver({"light.lamp": "team", "light.bulb": "team"})   # strip unpicked, bulb picked
+        n = len(self.fake.calls)
+        new.adopt(old)
+        sent = self.fake.calls[n:]
+        self.assertEqual(L["light.strip"]["state"], "off")                   # back to how it was
+        self.assertTrue(all(b["entity_id"] == "light.strip" for _, b in sent))   # nothing else touched
+        self.assertTrue(new.active)
+        self.assertEqual(new.team_ids, ["light.lamp"])
+        self.assertEqual(set(self.state["saved"]["h"]), {"light.lamp"})
+        n = len(self.fake.calls)
+        new.team(pal)
+        new.effect(Effect("touchdown", 5), pal, pal, show={"length": 0.6, "lanes": {"team": [
+            {"start": 0, "dur": 0.6, "fx": "glow", "c1": "secondary"}]}})
+        time.sleep(0.4)
+        self.assertTrue(all("light.bulb" not in str(b["entity_id"]) for _, b in self.fake.calls[n:]))   # not yet
+        self.assertEqual(L["light.bulb"]["attributes"]["hs_color"], [30, 80])
+        time.sleep(0.6)
+        new.release()
+        self.assertEqual(L["light.lamp"]["attributes"]["color_temp_kelvin"], 2700)   # the lamp as it was at the start
+        self.assertEqual(sorted(new.team_ids), ["light.bulb", "light.lamp"])      # the bulb joins the next game
+
+    def test_engine_reload_keeps_the_lights_as_they_are(self):
+        from gamedaylights import engine as eng
+        from gamedaylights.config import Config
+        d = Path(tempfile.mkdtemp())
+        cfg = Config(d / "config.json")
+        ha_cfg = {"id": "h", "type": "homeassistant", "host": self.fake.host, "key": TOKEN,
+                  "lights": {"light.lamp": "team", "light.strip": "team"}}
+        cfg.update(devices=[{"id": "p", "type": "preview", "leds": 10}, ha_cfg])
+        e = eng.Engine(cfg, self.state)
+        e.load_devices()
+        prev, h = e.pixels[0], e.scenes[0]
+        h.take_over()
+        h.team({"hue": [(0, 34, 68), (105, 190, 40)]})
+        e.load_devices()   # nothing changed: same devices, not a single call
+        self.assertIs(e.scenes[0], h)
+        self.assertEqual(e.kept, {"p", "h"})
+        n = len(self.fake.calls)
+        ha_cfg["lights"] = {"light.lamp": "team", "light.strip": "team", "light.bulb": "team"}   # (as /api/devices/update does)
+        e.load_devices()
+        self.assertIs(e.pixels[0], prev)          # the preview carries on
+        self.assertIsNot(e.scenes[0], h)          # Home Assistant is rebuilt, and takes over from the old one
+        self.assertEqual(e.adopted, {"h"})
+        self.assertEqual(self.fake.calls[n:], [])  # without touching a light
+        self.assertTrue(e.scenes[0].active)
+        e.release()
+        self.assertEqual(self.fake.lights["light.strip"]["state"], "off")
+
+
 class TestHomeAssistantSpeakers(unittest.TestCase):
     def setUp(self):
         self.fake = FakeHA()

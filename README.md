@@ -22,10 +22,11 @@ stay in team colours. Between games, pick an ambient theme, or let the lights da
 - **A light picker built for big houses:** search; filter by floor, room, label, brand, colour / white /
   on-off and what's on now; pick a whole room at once; see each light's colour live; blink one to find it.
   Groups are hidden by default so no bulb is driven twice. Switches can join in: a plug with a goal lamp
-  on it flashes on scores.
-- **Light roles:** **team colours** (the whole game, and the full celebration on every score), **flash
-  on scores** (left as it is, and joins in when your team scores if it's on), or roles of your own, like
-  Tree or TV strip, each with its own lane in a celebration.
+  on it flashes on scores. Picking a light only lets GamedayLights use it; it never changes the light.
+- **Light roles, set with the celebrations:** **team colours** (the whole game, and the full celebration on
+  every score), **flash on scores** (left as it is, and joins in when your team scores if it's on), or roles
+  of your own, like Tree or TV strip, each with its own lane in a celebration. Switch off **During the game**
+  and every light stays as it is until a celebration plays.
 - **A map of your house:** rooms from Home Assistant, each light where it really is. It shows what your
   lights are doing now, plays celebrations so you can watch them without the real lights, and sets the
   order lights play in: a dance moves from one light to its neighbour.
