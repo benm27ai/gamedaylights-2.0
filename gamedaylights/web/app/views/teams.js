@@ -143,7 +143,8 @@ export function render(root, {embedded} = {}) {
     mount(every,
       h('div', {class: 'panel-head'}, h('div', {class: 'h2'}, 'Every game')),
       h('div', {class: 'panel-body'},
-        setting('Their scores too', 'When the other team scores, a shorter show in their colours, so you see it coming.', toggle(cfg.celebrate_opp, save('celebrate_opp'))),
+        setting('Their scores', 'When the other team scores: which kinds of score play, and in which of your teams’ games, is on the Celebrations page.',
+          h('a', {class: 'btn btn-sm', href: '#/celebrations'}, 'Celebrations', icon('arrowRight', 14))),
         setting('Flags and challenges', 'Football: a yellow flash for a penalty flag, red for a coach’s challenge.', toggle(cfg.flags, save('flags'))),
         setting('First downs', 'Football: a short, calm wave each time your team moves the chains. Change it on the Celebrations page.', toggle(cfg.first_downs, save('first_downs')))));
   }

@@ -153,6 +153,7 @@ class NBA(League):
         "buzzer": Effect("touchdown", 15, hue=10, sparkle=True, room=4, label="Buzzer-beater"),
     }
     opp_length = {"lead": 5, "run": 10, "buzzer": 12}
+    opp_labels = {"lead": "They take the lead"}
     after_play = {"lead": 1, "run": 1, "buzzer": 1}   # the wallclock is the shot; it's in a second later
     test_buttons = [("lead", "Takes the lead"), ("run", "Big run"), ("buzzer", "Buzzer-beater"), ("opp_run", "Their run")]
 

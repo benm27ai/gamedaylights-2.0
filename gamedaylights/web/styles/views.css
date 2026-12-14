@@ -600,7 +600,7 @@
 .cb-sport-head .titles { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .cb-sport-head .hint { margin: 0; }
 .cb-sport-n { flex: none; }
-.cb-moment, .cb-m-head { display: grid; grid-template-columns: 36px minmax(0, 1fr) 52px minmax(170px, 260px) 72px 32px 32px; align-items: center; gap: 12px; padding: 0 var(--pad); }
+.cb-moment, .cb-m-head { display: grid; grid-template-columns: 36px minmax(0, 1fr) 52px minmax(170px, 260px) 96px 32px 32px; align-items: center; gap: 12px; padding: 0 var(--pad); }
 .cb-m-head { height: 32px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--surface-2);
   font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
 .cb-m-head .c-moment { grid-column: 2; }
@@ -621,10 +621,56 @@
 .cb-moment.off .cb-m-text b { color: var(--text-2); }
 .cb-moment.off > :is(.cb-m-mini, .select, .cb-lights, .cb-m-edit, .cb-m-try) { opacity: .42; }
 .cb-moment.off > :is(.cb-m-mini, .select, .cb-lights, .cb-m-edit, .cb-m-try):is(:hover, :focus-visible, :focus-within) { opacity: 1; }
-.cb-lights { gap: 6px; padding: 0 8px; color: var(--text-2); font-size: 12.5px; font-weight: 600; width: 72px; justify-content: center; }
-.cb-lights svg { color: var(--text-3); }
+.cb-lights { gap: 6px; padding: 0 8px; color: var(--text-2); font-size: 12.5px; font-weight: 600; width: 96px; justify-content: center;
+  box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap; }
+.cb-lights svg { flex: none; color: var(--text-3); }
 .cb-lights.some { color: var(--text); box-shadow: inset 0 0 0 1px var(--accent-line); background: var(--accent-soft); }
 .cb-lights.some svg { color: var(--accent); }
+.cb-lights.none { color: var(--warn); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 40%, transparent); background: var(--warn-soft); }
+.cb-lights.none svg { color: var(--warn); }
+
+/* a sport's three parts: the game, your team, their team */
+.cb-sec + .cb-sec { border-top: 1px solid var(--line); }
+.cb-sec-head { display: flex; align-items: center; gap: 12px; padding: 16px var(--pad) 10px; }
+.cb-sec-ic { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin-left: 4px; border-radius: 9px;
+  background: var(--surface-3); color: var(--text-2); box-shadow: inset 0 0 0 1px var(--line); }
+.cb-sec-pal { flex: none; position: relative; width: 26px; height: 26px; margin: 0 1px 0 5px; border-radius: 50%; overflow: hidden;
+  display: flex; transform: rotate(-35deg); box-shadow: 0 0 0 3px var(--surface), 0 0 0 4px var(--line-2); }
+.cb-sec-pal i { flex: 1; }
+.cb-sec-titles { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.cb-sec-titles b { font-size: 11px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: var(--text-2); }
+.cb-sec-titles .hint { font-size: 12.5px; }
+.cb-sec .cb-moment-list { border-top: 1px solid var(--line); }
+.cb-sec-note { margin: 0; padding: 10px var(--pad) 10px calc(var(--pad) + 48px); font-size: 12.5px; color: var(--warn); background: var(--warn-soft); }
+.cb-sec-note:empty { display: none; }
+.cb-sec-note + .cb-moment { border-top: 1px solid var(--line); }
+.cb-sec-them.none .cb-moment > :is(.cb-m-mini, .select, .cb-lights, .cb-m-edit, .cb-m-try) { opacity: .42; }
+.cb-sec-them.none .cb-moment .cb-m-text b { color: var(--text-2); }
+.cb-sec-them.none .cb-moment > :is(.cb-m-mini, .select, .cb-lights, .cb-m-edit, .cb-m-try):is(:hover, :focus-visible, :focus-within) { opacity: 1; }
+
+/* their scores: whose games they play in */
+.cb-teams { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; min-width: 0; }
+.cb-teams-label { margin-right: 2px; }
+.cb-team { display: inline-flex; align-items: center; gap: 7px; max-width: 220px; height: 30px; padding: 0 6px 0 8px; border: 0; border-radius: 999px;
+  background: var(--surface-3); color: var(--text-3); font: inherit; font-size: 12.5px; font-weight: 560; cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--line); transition: background var(--t), color var(--t), box-shadow var(--t); }
+.cb-team:hover { color: var(--text-2); box-shadow: inset 0 0 0 1px var(--line-3); }
+.cb-team:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cb-team[aria-pressed="true"] { color: var(--text); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.cb-team:disabled { cursor: not-allowed; opacity: .55; }
+.cb-team-pal { flex: none; display: flex; width: 14px; height: 14px; border-radius: 50%; overflow: hidden; transform: rotate(-35deg); filter: saturate(.35) brightness(.8); transition: filter var(--t); }
+.cb-team-pal i { flex: 1; }
+.cb-team[aria-pressed="true"] .cb-team-pal { filter: none; }
+.cb-team-state { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--surface-4); color: var(--text-3); }
+.cb-team[aria-pressed="true"] .cb-team-state { background: var(--accent); color: var(--accent-ink); }
+
+/* who has the ball (football) */
+.cb-ball .cb-m-text { grid-column: 2 / 5; }
+.cb-ball .cb-m-sub { white-space: normal; line-height: 1.45; }
+.cb-ball .cb-lights { grid-column: 5; }
+.cb-ball .cb-m-try { grid-column: 7; }
+.cb-ball.empty:not(.off) .cb-lights { color: var(--text); box-shadow: inset 0 0 0 1px var(--accent-line); background: var(--accent-soft); }
+.cb-ball.empty:not(.off) .cb-lights svg { color: var(--accent); }
 
 .cb-fill { position: absolute; top: 0; bottom: 0; display: flex; flex-direction: column; overflow: hidden; }
 .cb-fill > span { flex: 1; }
@@ -878,12 +924,15 @@ span.cb-fold { cursor: default; }
 
 @media (max-width: 1080px) {
   .cb-ed-grid { grid-template-columns: minmax(0, 1fr); }
-  .cb-moment, .cb-m-head { grid-template-columns: 36px minmax(0, 1fr) minmax(150px, 220px) 72px 32px 32px; }
+  .cb-moment, .cb-m-head { grid-template-columns: 36px minmax(0, 1fr) minmax(150px, 220px) 96px 32px 32px; }
   .cb-m-mini { display: none; }
   .cb-m-head .c-plays { grid-column: 3; }
   .cb-m-head .c-lights { grid-column: 4; }
   .cb-look .cb-m-text { grid-column: 2 / 4; }
   .cb-look-who { grid-column: 4 / -1; }
+  .cb-ball .cb-m-text { grid-column: 2 / 4; }
+  .cb-ball .cb-lights { grid-column: 4; }
+  .cb-ball .cb-m-try { grid-column: 6; }
   .cb-insp { position: static; }
 }
 @media (max-width: 720px) {
@@ -902,6 +951,15 @@ span.cb-fold { cursor: default; }
   .cb-moment .cb-m-edit { grid-area: edit; }
   .cb-moment .cb-m-try { grid-area: try; }
   .cb-look { grid-template-areas: "sw text text text" ". who who who"; }
+  .cb-ball { grid-template-areas: "sw text text try" ". lights lights lights"; }
+  .cb-ball .cb-m-text { grid-area: text; }
+  .cb-ball .cb-lights { grid-area: lights; }
+  .cb-ball .cb-m-try { grid-area: try; }
+  .cb-ball > span:empty { display: none; }
+  .cb-sec-head { flex-wrap: wrap; padding-top: 14px; }
+  .cb-sec-titles { flex-basis: calc(100% - 48px); }
+  .cb-teams { justify-content: flex-start; padding-left: 40px; }
+  .cb-sec-note { padding-left: var(--pad); }
   .cb-look .cb-m-text { grid-area: text; grid-column: auto; }
   .cb-look-who { grid-area: who; grid-column: auto; justify-self: start; margin-left: -10px; }
   .cb-who-grid { grid-template-columns: minmax(0, 1fr); }

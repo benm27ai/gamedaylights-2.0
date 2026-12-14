@@ -187,6 +187,38 @@ class TestTeamSettings(unittest.TestCase):
         e, played, _ = self.run_game(cfg, state, script, secs=6)
         self.assertEqual([k for _, k in played], ["td"], played)   # no kickoff, no win: the touchdown still plays
 
+    def test_their_scores_per_team_and_kind(self):
+        """Their scores play only in the games of a team you've switched them on for, and only the kinds on."""
+        script = [(0, "pre", 0, 0, False), (0.5, "in", 0, 0, False), (1.5, "in", 0, 7, False),
+                  (2.0, "in", 0, 10, False), (2.5, "post", 0, 10, True)]
+        cfg, state = self.setup_cfg()
+        shows.set_on(cfg, "football:opp_fg", False)
+        _, played, _ = self.run_game(cfg, state, script, secs=10)
+        self.assertEqual([k for _, k in played], ["kickoff", "opp_td", "loss"], played)
+        cfg, state = self.setup_cfg(opp=False)
+        _, played, _ = self.run_game(cfg, state, script, secs=10)
+        self.assertEqual([k for _, k in played], ["kickoff", "loss"], played)
+
+    def test_who_has_the_ball_switch(self):
+        cfg, state = self.setup_cfg()
+        e, got = eng.Engine(cfg, state), []
+
+        class Scene:
+            def possession(self, pal):
+                got.append(pal)
+        e.scenes = [Scene()]
+        theirs, ours = {"base": 1}, {"base": 2}
+        e.possession("them", theirs)
+        shows.set_on(cfg, shows.BALL_MOMENT, False)   # switched off mid-game: back to team colours now
+        e.ball_switched()
+        e.possession("us", ours)                       # off: the lights stay in team colours
+        e.possession("us", ours, force=True)           # a test button shows it either way
+        e.ball_switched()                              # (and the switch takes it back)
+        shows.set_on(cfg, shows.BALL_MOMENT, True)
+        e.ball_switched()
+        self.assertEqual(got, [theirs, None, None, ours, None, ours])
+        self.assertEqual(e.status["ball"], "us")       # the Game page says who has it either way
+
     def test_team_look_off(self):
         """"During the game" off: every moment still plays, but the lights are only taken while one does."""
         cfg, state = self.setup_cfg()

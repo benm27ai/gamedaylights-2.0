@@ -62,7 +62,8 @@ class League:
     tap_label = "I saw the snap"   # None: no tap calibration for this sport
     tap_help = "Tap the instant you see the ball snapped on TV."
     events = {}                # kind -> effects.Effect (our team); opponent kinds are "opp_" + kind
-    opp_length = {}            # kind -> shorter length for opponent scores
+    opp_length = {}            # kind -> shorter length for opponent scores (these are the kinds they can score)
+    opp_labels = {}            # kind -> what the other team's is called, where "Their ..." doesn't read
     after_play = {}            # kind -> seconds from the play's wallclock until the score is visible on TV
     test_buttons = []          # [(kind, label)] for the phone page
     default_shows = {}         # kind -> the built-in celebration it gets until you choose (else by its size)
@@ -107,7 +108,8 @@ class League:
         base = kind[4:] if kind.startswith("opp_") else kind
         e = self.events[base]
         if kind.startswith("opp_"):
-            return Effect(e.pixels, self.opp_length.get(base, e.length), e.hue, e.sparkle, e.room, "Their " + e.label.lower())
+            return Effect(e.pixels, self.opp_length.get(base, e.length), e.hue, e.sparkle, e.room,
+                          self.opp_labels.get(base) or "Their " + e.label.lower())
         return e
 
     def after(self, kind):

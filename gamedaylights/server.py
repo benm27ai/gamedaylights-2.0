@@ -179,10 +179,17 @@ class App:
                 names.update({t["key"]: t["name"] for t in LEAGUES[lid].teams()})   # (also learns their colours)
             except Exception:
                 pass
+        teams = []
         for key in cfg["teams"]:
             base, accent = colors.palette(key)["hue"]
-            pals.append({"key": key, "name": names.get(key, key.split(":", 1)[-1]),
+            name = names.get(key, key.split(":", 1)[-1])
+            pals.append({"key": key, "name": name,
                          "primary": "#%02x%02x%02x" % tuple(base), "secondary": "#%02x%02x%02x" % tuple(accent)})
+            lg, ts = LEAGUES.get(key.split(":", 1)[0]), cfg.team(key)
+            if lg:   # for the Their team switches, sport by sport
+                teams.append({"key": key, "name": name, "group": shows.FAMILY_NAMES.get(shows.family(lg), lg.sport),
+                              "opp": ts["opp"], "mode": ts["mode"],
+                              "primary": pals[-1]["primary"], "secondary": pals[-1]["secondary"]})
         d = self.ha_device() or {}
         picks = d.get("lights") or {}
         rs = shows.roles(cfg)
@@ -192,6 +199,7 @@ class App:
                 "pixels": [{"id": x["id"], "name": x.get("name") or "Twinkly"} for x in cfg["devices"]
                            if x["type"] == "twinkly" and x.get("enabled", True)],
                 "map": lightmap.get(cfg), "ha": d.get("id"), "game_look": cfg["game_look"], "pregame_minutes": cfg["pregame_minutes"],
+                "teams": teams, "ball": shows.is_on(cfg, shows.BALL_MOMENT),
                 "fx": list(shows.FX), "min_rate": shows.MIN_RATE, "max_length": shows.MAX_LENGTH}
 
     def house_rules(self, fresh=True):
@@ -396,11 +404,11 @@ def make_handler(app):
                     cfg.apply_preset(b["delay_preset"])
             elif p == "/api/delay":
                 cfg.set_delay(b.get("key") or b.get("league") or "default", b["v"])
-            elif p == "/api/team":   # per-team settings: mode, devices, watch, win
+            elif p == "/api/team":   # per-team settings: mode, devices, watch, win, opp (their scores)
                 key = b.get("key")
                 if key not in cfg["teams"]:
                     raise ValueError("not one of your teams")
-                fields = {k: b[k] for k in ("mode", "devices", "watch", "win") if k in b}
+                fields = {k: b[k] for k in ("mode", "devices", "watch", "win", "opp") if k in b}
                 return {"team": cfg.set_team(key, **fields)}
             elif p == "/api/celebrations":   # {"moment": "football:td", "show": "swell" | null, "on": bool, "left_out": [ids]}
                 if "on" in b:

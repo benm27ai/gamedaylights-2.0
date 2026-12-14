@@ -41,6 +41,7 @@ class Engine:
                        "cal_msg": "", "theme_now": None, "playing": None, "ball": None}
         self.devices, self.pixels, self.scenes, self.shows = [], [], [], {}
         self.adopted, self.kept = set(), set()   # device ids the last reload handed over / left as they were
+        self.ball_pal, self.ball_shown = None, True   # who has the ball: that team's colours, and whether shown
         self.reload = True
         self.theme = {"on": False, "cur": None, "since": 0, "t0": 0}
         self.next_start_retry = 0
@@ -325,12 +326,22 @@ class Engine:
         self.status["playing"] = None
         return show
 
-    def possession(self, side, pal):
-        """Who has the ball now ("us", "them" or None), in TV time: lights showing it take that team's colours."""
+    def possession(self, side, pal, force=False):
+        """Who has the ball now ("us", "them" or None), in TV time: lights showing it take that team's colours.
+        With "Who has the ball" switched off on the Football tab they stay in team colours (the Game page still
+        says who has it); force: a test button, which shows it either way."""
         self.status["ball"] = side
+        self.ball_pal = pal
+        self.ball_shown = force or shows.is_on(self.cfg, shows.BALL_MOMENT)
         for d in self.scenes:
             if hasattr(d, "possession"):
-                self.safe(d.possession, pal)
+                self.safe(d.possession, pal if self.ball_shown else None)
+
+    def ball_switched(self):
+        """"Who has the ball" switched on or off mid-game: the lights showing it follow now."""
+        if self.ball_pal is not None and self.ball_shown != shows.is_on(self.cfg, shows.BALL_MOMENT):
+            log("who has the ball: " + ("on" if not self.ball_shown else "off, team colours"))
+            self.possession(self.status["ball"], self.ball_pal)
 
     def try_ball(self, side, pal, opp):
         """The test buttons for who has the ball, with no game on: team colours, then the ball lights change."""
@@ -341,7 +352,7 @@ class Engine:
         until = time.time() + 7
         while time.time() < until and not self.requests:
             if time.time() > until - 5.8:
-                self.possession(side, pal if side == "us" else opp)
+                self.possession(side, pal if side == "us" else opp, force=True)
             time.sleep(0.1)
         self.status["playing"] = None
         self.possession(None, None)
@@ -705,8 +716,8 @@ class Engine:
                                     f"showing it in {when - now:.0f}s")
                                 queue.append((when, k)); queue.sort()
                             continue
-                        if side == "them" and not self.cfg["celebrate_opp"] and g["opp"] not in self.wanted():
-                            log(f"{g['opp']}: {k} ({g['us']}-{g['them']}), opponent celebrations are off")
+                        if side == "them" and not self.cfg.team(g["team"])["opp"] and g["opp"] not in self.wanted():
+                            log(f"{g['opp']}: {k} ({g['us']}-{g['them']}), their scores are off for {g['team']}")
                             continue
                         who = g["team"] if side == "us" else g["opp"]
                         # the scoreboard updates a few seconds after the real play; the TV shows it `delay` after it
@@ -772,6 +783,9 @@ class Engine:
                             game_id, self.status["game"] = None, None
                 elif not game_id:
                     self.status["game"] = g
+
+            if game_id and mode == "all" and look:
+                self.ball_switched()
 
             # ---- "During the game" switched on the Celebrations page mid-game ----
             want = bool(self.cfg.get("game_look", True))

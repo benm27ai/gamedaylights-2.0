@@ -38,7 +38,9 @@ stay in team colours. Between games, pick an ambient theme, or let the lights da
   bedroom sits games out after 10 PM.
 - **Smooth celebrations, and a timeline to make your own:** every change fades on the bulb itself and
   nothing flashes faster than about once a second. Pick a celebration for each moment (touchdown, goal,
-  kickoff, win ...) on a tab for each sport, switch off the ones you don't want, or open one in the
+  kickoff, win ...) on a tab for each sport, with your team's scores and theirs set apart (their scores
+  can play in one team's games and not another's), the lights each one uses, and a switch to turn off the
+  ones you don't want; or open one in the
   timeline editor: drag blocks (glow, breathe, dance, chase, sparkle, fade, flash, dark) on a row for each
   light role and each light, copy them from row to row, pinch to zoom in to a twentieth of a second, turn
   lights off between blocks so light hops from lamp to lamp, start a block from each light's current

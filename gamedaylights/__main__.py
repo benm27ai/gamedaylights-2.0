@@ -12,7 +12,7 @@ import signal
 import sys
 import time
 
-from . import airplay, colors, discovery
+from . import airplay, colors, discovery, shows
 from .config import Config, State
 from .engine import Engine
 from .leagues import LEAGUES
@@ -30,6 +30,8 @@ def main(argv=None):
         print(json.dumps(discovery.all_devices(), indent=2))
         return
     cfg, state = Config(), State()
+    if shows.migrate(cfg):
+        log("settings: their scores now have a celebration of their own for each sport and kind of score")
     engine = Engine(cfg, state)
     if cmd == "test":
         lid, _, kind = (argv[1] if len(argv) > 1 else "nfl:td").partition(":")

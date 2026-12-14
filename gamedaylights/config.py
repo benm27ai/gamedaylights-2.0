@@ -25,12 +25,13 @@ DEFAULT_CONFIG = {
     "setup_done": False,
     "devices": [],          # see drivers/__init__.py for each type's fields
     "teams": [],            # "league:ABBR", priority order (first wins when two play at once)
-    "celebrate_opp": True,  # opponent scores get the same effects in their colours
+    "celebrate_opp": True,  # their scores play for a team you haven't set either way (team settings "opp")
     "viz": "glow",          # music visualizer style: effects.VISUALIZERS
     "viz_album": True,      # AirPlay music: colours from the album cover
     "flags": False,         # football: a yellow flag effect for penalties, red for coach's challenges
     "first_downs": True,    # football: a short, calm celebration for each of our first downs
-    "moments_off": [],      # moments switched off on the Celebrations page ("hockey:goal" ...): see shows.is_on
+    "moments_off": [],      # moments switched off on the Celebrations page ("hockey:goal", "football:opp_fg",
+                            # "football:ball" ...): see shows.is_on
     "sound": {
         "on": False,        # off until you turn it on in Settings › Sounds
         "url": "",          # how speakers reach this server, e.g. http://192.168.1.20:8080 (they fetch the sounds)
@@ -44,7 +45,7 @@ DEFAULT_CONFIG = {
     "delay_preset": None,
     "delay": {"default": 40.0},   # per team ("nfl:CIN": 8.0) or league ("nhl": 41.0) once set, else default
     "team_settings": {},    # team key -> overrides of TEAM_DEFAULTS
-    "celebrations": {},     # moment ("football:td", "opp", "win" ...) -> show id; missing = shows.default_for
+    "celebrations": {},     # moment ("football:td", "football:opp_td", "win" ...) -> show id; missing = shows.default_for
     "shows": [],            # celebrations you made in the timeline editor (see shows.py)
     "roles": [],            # your own light roles: [{"id": "r_...", "name", "game": "team" | "asis"}] (shows.py)
     "left_out": {},         # moment -> lights (entity / device ids) that sit it out; missing = every light joins in
@@ -59,6 +60,7 @@ TEAM_DEFAULTS = {
     "devices": None,    # device ids that play this team's games; None = all
     "watch": None,      # delay preset for this team (e.g. antenna for one team, streaming for another)
     "win": "full",      # "full": 2-minute victory show | "short": a 10-second one
+    "opp": None,        # their scores play in this team's games (Celebrations › Their team); None = celebrate_opp
 }
 
 DEFAULT_STATE = {
@@ -141,16 +143,21 @@ class Config(Store):
     def team(self, key):
         s = dict(TEAM_DEFAULTS)
         s.update(self.data.get("team_settings", {}).get(key, {}))
+        if s["opp"] is None:
+            s["opp"] = bool(self.data.get("celebrate_opp", True))
         return s
 
     def set_team(self, key, **kw):
-        """Change a team's settings (validated). Setting `watch` also sets that team's delay."""
+        """Change a team's settings (validated). Setting `watch` also sets that team's delay; `opp`: whether
+        the other team's scores play in this team's games."""
         with self.lock:
             ts = self.data.setdefault("team_settings", {}).setdefault(key, {})
             if kw.get("mode") in ("all", "wins"):
                 ts["mode"] = kw["mode"]
             if kw.get("win") in ("full", "short"):
                 ts["win"] = kw["win"]
+            if isinstance(kw.get("opp"), bool):
+                ts["opp"] = kw["opp"]
             if "devices" in kw:
                 ts["devices"] = [str(x) for x in kw["devices"]] if kw["devices"] else None
             if "watch" in kw:

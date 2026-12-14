@@ -70,10 +70,11 @@ MAX_CLIPS = 40
 WHITE = (255, 236, 214)
 FAMILY_NAMES = {"football": "Football", "basketball": "Basketball", "baseball": "Baseball",
                 "hockey": "Hockey", "soccer": "Soccer"}
-COMMON_MOMENTS = [("opp", "Their score", "glow"), ("win", "Win", "victory"), ("loss", "Loss", "fadeout")]
+COMMON_MOMENTS = [("win", "Win", "victory"), ("loss", "Loss", "fadeout")]
 # Moments that have a switch of their own in config (Teams › Every game shows them too). Every other moment is on
 # unless it's in "moments_off"; the two flags share one switch, and "moments_off" turns one of them off alone.
-SWITCHES = {"opp": "celebrate_opp", "football:first": "first_downs", "football:flag": "flags", "football:challenge": "flags"}
+SWITCHES = {"football:first": "first_downs", "football:flag": "flags", "football:challenge": "flags"}
+BALL_MOMENT = "football:ball"   # who has the ball: not a celebration, but a switch on the Football tab all the same
 
 _presets = None
 
@@ -416,21 +417,32 @@ def family(league):
 
 
 def moment_key(league, kind):
+    """Which moment a kind of event is: "football:td" (yours), "football:opp_td" (theirs), "win", "loss"."""
     if kind in ("win", "win_short"):
         return "win"
     if kind == "loss":
         return "loss"
-    if kind.startswith("opp_"):
-        return "opp"
     return f"{family(league)}:{kind}"
 
 
+def side_of(league, kind):
+    """Whose moment it is: "us" (your team scores, your first downs), "them" (theirs) or "game" (the start, a
+    flag: either team's)."""
+    if kind.startswith("opp_"):
+        return "them"
+    return "us" if kind in league.opp_length or kind == "first" else "game"
+
+
 def default_for(league, kind):
-    """The built-in show a moment gets until you choose: big scores swell, small ones glow, and so on."""
+    """The built-in show a moment gets until you choose: big scores swell, small ones glow, and so on. Their
+    scores: a glow for a big one, a nod for the rest (in their colours, shorter)."""
     key = moment_key(league, kind)
     common = {k: d for k, _, d in COMMON_MOMENTS}
     if key in common:
         return common[key]
+    if kind.startswith("opp_"):
+        eff = league.events.get(kind[4:])
+        return "glow" if eff and eff.room >= 4 else "nod"
     if kind in league.default_shows:
         return league.default_shows[kind]
     if kind == league.start_kind:
@@ -518,7 +530,9 @@ def set_on(cfg, key, on):
 
 
 def moments(cfg):
-    """Every moment for the sports you follow: [{key, label, group, default, show, on, left_out, try: {league, kind}}]."""
+    """Every moment for the sports you follow: [{key, label, group, side, default, show, on, left_out,
+    try: {league, kind}}]. A sport's moments come in its order: the game's own (the start, flags), yours (each
+    kind of score, first downs), then theirs (each kind of score, in their colours)."""
     chosen = cfg.get("celebrations") or {}
     out_of = cfg.get("left_out") or {}
     out, seen = [], set()
@@ -528,18 +542,53 @@ def moments(cfg):
         if fam in seen:
             continue
         seen.add(fam)
-        for kind in [lg.start_kind] + [k for k in lg.events if k != lg.start_kind]:
+        kinds = [lg.start_kind] + [k for k in lg.events if k != lg.start_kind]
+        kinds = ([k for k in kinds if side_of(lg, k) == "game"] + [k for k in kinds if side_of(lg, k) == "us"]
+                 + ["opp_" + k for k in lg.events if k in lg.opp_length])
+        for kind in kinds:
             key = moment_key(lg, kind)
-            out.append({"key": key, "label": lg.events[kind].label, "group": FAMILY_NAMES.get(fam, fam.title()),
-                        "default": default_for(lg, kind), "show": chosen.get(key), "on": is_on(cfg, key),
-                        "left_out": out_of.get(key, []), "try": {"league": lg.id, "kind": kind}})
+            out.append({"key": key, "label": lg.effect(kind).label, "group": FAMILY_NAMES.get(fam, fam.title()),
+                        "side": side_of(lg, kind), "default": default_for(lg, kind), "show": chosen.get(key),
+                        "on": is_on(cfg, key), "left_out": out_of.get(key, []), "try": {"league": lg.id, "kind": kind}})
     first = mine[0]
-    big = next((k for k, e in first.events.items() if e.room >= 4), next(iter(first.events)))
-    kinds = {"opp": "opp_" + big, "win": "win_short", "loss": "loss"}
+    kinds = {"win": "win_short", "loss": "loss"}
     for key, label, d in COMMON_MOMENTS:
-        out.append({"key": key, "label": label, "group": "Every game", "default": d, "show": chosen.get(key),
+        out.append({"key": key, "label": label, "group": "Every game", "side": "us", "default": d, "show": chosen.get(key),
                     "on": is_on(cfg, key), "left_out": out_of.get(key, []), "try": {"league": first.id, "kind": kinds[key]}})
     return out
+
+
+def opp_moments():
+    """Every sport's moments for the other team's scores ("football:opp_td" ...)."""
+    out = []
+    for lg in LEAGUES.values():
+        for k in lg.opp_length:
+            key = moment_key(lg, "opp_" + k)
+            if key not in out:
+                out.append(key)
+    return out
+
+
+def migrate(cfg):
+    """Settings from before their scores had a moment per sport and kind of score: the one "Their score"
+    moment's celebration and lights become each of those's. Returns whether anything changed."""
+    with cfg.lock:
+        changed = False
+        for name in ("celebrations", "left_out"):
+            d = dict(cfg.get(name) or {})
+            if "opp" in d:
+                v = d.pop("opp")
+                for key in opp_moments():
+                    d.setdefault(key, v)
+                cfg.data[name] = d
+                changed = True
+        off = cfg.get("moments_off") or []
+        if "opp" in off:
+            cfg.data["moments_off"] = [k for k in off if k != "opp"]
+            changed = True
+        if changed:
+            cfg.save()
+        return changed
 
 
 def save(cfg, show):
