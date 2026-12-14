@@ -8,6 +8,9 @@ Each picked light gets a role (shows.py): one of the built-in two, or one of you
   team colours ("team", and yours with game "team")
          team colours while the game is on, and the role's lane in a celebration (colour lights only: a
          white or on/off light in one of these joins in as the next kind does)
+  who has the ball (yours with game "ball")
+         like team colours, but in the colours of whichever team has the ball (football; `possession()`),
+         and the team's own until that's known
   left as they are ("flash", and yours with game "asis")
          left alone, except for the role's lane in a celebration, only if it is on at the time: colours
          on a colour light, brightness on a white one, on/off on a plain one. A switch (a goal lamp on a
@@ -135,6 +138,7 @@ class HomeAssistant(SceneDriver):
         self.kinds = {}            # entity left as it is -> kind(): how it can join in
         self.assign()
         self.gen, self.flashing, self.home = 0, set(), None   # flashing: lanes of lights left as they are, playing
+        self.ball = None           # the palette of the team with the ball (football), None: not known
         self.place = dict          # () -> {light: rank on the map}; the engine points it at the light map
         self.quiet = set()         # lights in a quiet room right now (house rules): left alone
         self.speaker_ids = list(cfg.get("speakers") or [])
@@ -153,11 +157,12 @@ class HomeAssistant(SceneDriver):
                 continue
             k = kind(lights[i]) if lights is not None else ("onoff" if i.startswith("switch.") else "color")
             r = known.get(rid) or known["team" if k == "color" else "flash"]
-            if r["game"] == "team" and k != "color":
+            if shows.takes_over(r["game"]) and k != "color":
                 r = known["flash"]
             self.role_of[i] = r["id"]
         game = {r["id"]: r["game"] for r in self.roles}
-        self.team_ids = [i for i, r in self.role_of.items() if game[r] == "team"]
+        self.team_ids = [i for i, r in self.role_of.items() if shows.takes_over(game[r])]   # (ball lights too)
+        self.ball_ids = [i for i, r in self.role_of.items() if game[r] == "ball"]
         self.flash_ids = [i for i, r in self.role_of.items() if game[r] == "asis"]
 
     @property
@@ -237,17 +242,28 @@ class HomeAssistant(SceneDriver):
         self.home = palette
         if not self.active:
             return
-        b, a = palette["hue"]
-        self.on(self.ordered(self.team_ids, self.quiet), b, transition=transition, split=a)
+        self.look(self.team_ids, palette, transition)
 
     def look(self, ids, palette, transition=0.5):
         """The team look on some of the team lights: the two colours on every other light, counted across all
-        of them in map order, so part of the house blends back to the same look as the rest."""
-        pos = {i: k for k, i in enumerate(self.ordered(self.team_ids, self.quiet))}
-        b, a = palette["hue"]
-        ids = [i for i in ids if i in pos]
-        for colour, part in ((b, 0), (a, 1)):
-            self.on([i for i in ids if pos[i] % 2 == part], colour, transition=transition)
+        of them in map order, so part of the house blends back to the same look as the rest. Lights showing
+        who has the ball do the same among themselves, in that team's colours."""
+        ball = set(self.ball_ids)
+        for group, pal in ((i for i in self.team_ids if i not in ball), palette), (self.ball_ids, self.ball or palette):
+            pos = {i: k for k, i in enumerate(self.ordered(list(group), self.quiet))}
+            b, a = pal["hue"]
+            mine = sorted((i for i in ids if i in pos), key=pos.get)
+            for colour, part in ((b, 0), (a, 1)):
+                self.on([i for i in mine if pos[i] % 2 == part], colour, transition=transition)
+
+    def possession(self, palette, transition=1.5):
+        """Who has the ball (football): palette of the team that has it, ours or theirs (None: not known, or
+        the game is over). Lights showing who has the ball fade to that team's colours."""
+        if palette == self.ball:
+            return
+        self.ball = palette
+        if self.active and self.ok and self.ball_ids:
+            self.look(self.ball_ids, self.home or palette, transition)
 
     def set_quiet(self, ids):
         """The lights in a quiet room now (house rules). Ones that just went quiet go back to how they were;
@@ -283,6 +299,7 @@ class HomeAssistant(SceneDriver):
 
     def release(self):
         self.gen += 1
+        self.ball = None
         if self.saved and not self.ok:
             return   # unreachable: keep what we saved and try again later
         if self.saved:
@@ -305,12 +322,14 @@ class HomeAssistant(SceneDriver):
     def groups(self, show, skip=()):
         """[(lane, game, lights in map order)]: which lights play which of the show's lanes. A light with a lane
         of its own plays that; the rest play their role's. Roles that play the same lane play it together (a
-        dance alternates across all of them, a chase runs through all of them). skip: lights sitting it out."""
+        dance alternates across all of them, a chase runs through all of them). skip: lights sitting it out.
+        game: "team" (the app's all game: team colours, who has the ball) or "asis"."""
         out = {}
         for r in self.roles:
+            game = "team" if shows.takes_over(r["game"]) else "asis"
             for i, x in self.role_of.items():
                 if x == r["id"] and i not in skip:
-                    out.setdefault((shows.lane_for(show, i, r), r["game"]), []).append(i)
+                    out.setdefault((shows.lane_for(show, i, r), game), []).append(i)
         return [(lane, game, self.ordered(ids)) for (lane, game), ids in out.items()]
 
     def effect(self, eff, palette, home, show=None, length=None, skip=()):

@@ -2,8 +2,9 @@
 
 Lights are put into roles. Two are built in: "team" (team colours all game) and "flash" (left as they are,
 joining in when they're on). You can add your own ("Tree", "Ceiling", "Accents" ...), each one either kind
-(`game`: "team" or "asis"), kept in config.json under "roles"; each light's role is in the Home Assistant
-device's "lights" map.
+(`game`: "team" or "asis"), or "ball": who has the ball (football: your colours while your team has it,
+theirs while they do; otherwise like "team"). Kept in config.json under "roles"; each light's role is in
+the Home Assistant device's "lights" map. In a celebration a "ball" role plays like a team one.
 A show has a lane per role and clips on each lane. The "team" and "flash" lanes are always there; a role of
 your own follows the built-in lane of its kind until the show gives it a lane of its own. A light can have a
 lane of its own too, keyed by its entity id ("light.kitchen_pendant"): it plays that instead of its role's.
@@ -25,6 +26,10 @@ Colours: "primary" / "secondary" (the team's two), "white", "#rrggbb", or "curre
 showing when the celebration began (its own colour and brightness; for team lights, the team look), so a fade
 can start from how a light is and a chase can leave each light as it found it. A "current" command carries
 rgb "current" and the driver fills it in per light.
+Between blocks (`gaps`) a light either keeps the last block's look ("hold"), goes off ("dark": like a stage
+show, a light is lit only while a block is on its row, so blocks can hop from light to light), or goes back to
+how it was ("current"; team lights: the team look). Either way a lane with no blocks at all leaves its lights
+alone: that's how a light sits a celebration out.
 A show ends (`end`) either back to how the lights were ("team": team lights blend back to the team look, the
 rest to exactly how they were) or held as it ends ("hold", team lights only); `back` is how long, in seconds,
 the lights take to fade back.
@@ -44,7 +49,8 @@ PRESETS_FILE = Path(__file__).parent / "web" / "presets.json"
 FX = ("glow", "fade", "breathe", "dance", "flash", "chase", "sparkle", "dark")
 DIRS = ("fwd", "back", "bounce")   # which way a chase goes, in map order
 LANES = ("team", "flash")    # the built-in roles' lanes: every show has them
-GAMES = ("team", "asis")     # what a role's lights do all game: team colours, or stay as they are
+GAMES = ("team", "asis", "ball")   # what a role's lights do all game: team colours, stay as they are, or
+                                   # show who has the ball
 BUILTIN_ROLES = (
     {"id": "team", "name": "Team colours", "game": "team", "builtin": True},
     {"id": "flash", "name": "Flash on scores", "game": "asis", "builtin": True},
@@ -55,6 +61,8 @@ MAX_ROLES = 8                # of your own, on top of the built-in two
 MAX_LIGHT_LANES = 48
 MIN_RATE = {"breathe": 1.6, "dance": 0.8, "flash": 0.8, "chase": 0.6, "sparkle": 0.4}   # flash: at most 1.25 a second
 GAP = 0.3            # seconds between two commands to the same lights: Zigbee needs the room
+GAPS = ("hold", "dark", "current")   # what a light does between its blocks
+TAIL = 0.4           # seconds a light takes to go off (or back) when a block ends and nothing follows
 MAX_LENGTH = 60.0
 MAX_BACK = 30.0      # the slowest fade back to how the lights were, in seconds
 BACK = 1.5           # the fade back a show gets unless it says
@@ -122,6 +130,7 @@ def clean(show, keep_id=False):
         "length": round(_num(s.get("length"), 8.0, 0.0, MAX_LENGTH), 2),
         "end": "hold" if s.get("end") == "hold" else "team",
         "back": round(_num(s.get("back"), BACK, 0.0, MAX_BACK), 2),
+        "gaps": s.get("gaps") if s.get("gaps") in GAPS else "hold",
         "loop": bool(s.get("loop")),
         "lanes": {},
     }
@@ -138,11 +147,17 @@ def clean(show, keep_id=False):
 
 def base_lane(game):
     """The built-in lane a role of this kind follows."""
-    return "team" if game == "team" else "flash"
+    return "flash" if game == "asis" else "team"
+
+
+def takes_over(game):
+    """Whether a role's lights are the app's all game (team colours, who has the ball) rather than left as
+    they are: they need colour, they're saved and put back, and in a celebration they play like team lights."""
+    return game != "asis"
 
 
 def clean_roles(rs):
-    """Your own roles, made safe: [{"id": "r_...", "name", "game": "team" | "asis"}], at most MAX_ROLES."""
+    """Your own roles, made safe: [{"id": "r_...", "name", "game": "team" | "asis" | "ball"}], at most MAX_ROLES."""
     out, seen = [], set(LANES)
     for r in rs if isinstance(rs, list) else []:
         if not isinstance(r, dict):
@@ -151,7 +166,7 @@ def clean_roles(rs):
         if not ROLE_ID.fullmatch(rid) or rid in seen:
             rid = "r_" + uuid.uuid4().hex[:6]
         out.append({"id": rid, "name": " ".join(str(r.get("name") or "").split())[:30] or "New role",
-                    "game": "asis" if r.get("game") == "asis" else "team"})
+                    "game": r.get("game") if r.get("game") in GAMES else "team"})
         seen.add(rid)
         if len(out) >= MAX_ROLES:
             break
@@ -175,7 +190,7 @@ def lane_for(show, light, role):
 
 def team_lanes(show, rs):
     """The lanes team-colour roles play in this show (they last the whole celebration; see compile)."""
-    return {lane_of(show, r) for r in rs if r["game"] == "team"} | {"team"}
+    return {lane_of(show, r) for r in rs if takes_over(r["game"])} | {"team"}
 
 
 def save_roles(cfg, rs):
@@ -326,13 +341,27 @@ def _clip_cmds(c, stop, palette, n=1):
     return out
 
 
-def lane_cmds(clips, length, palette, n=1):
+def _gap(t, gaps, room):
+    """Where a lane has no block: off, or back to how each light was."""
+    if gaps == "dark":
+        return _cmd(t, None, None, 0, min(TAIL, room), False)
+    return _cmd(t, None, "current", 1, min(TAIL, room), None)
+
+
+def lane_cmds(clips, length, palette, n=1, gaps="hold", tail=True):
+    """A lane's commands. gaps: what its lights do between blocks (GAPS); with "dark" they're off until the
+    first block too. tail: and after the last block (until the show ends)."""
     out = []
+    if gaps == "dark" and clips and clips[0]["start"] >= GAP - 1e-9:
+        out.append(_gap(0.0, gaps, clips[0]["start"]))
     for i, c in enumerate(clips):
         nxt = clips[i + 1]["start"] if i + 1 < len(clips) else length
         stop = min(c["start"] + c["dur"], nxt, length)
-        if stop - c["start"] >= GAP - 1e-9:
-            out += _clip_cmds(c, stop, palette, n)
+        if stop - c["start"] < GAP - 1e-9:
+            continue
+        out += _clip_cmds(c, stop, palette, n)
+        if gaps != "hold" and nxt - stop >= GAP - 1e-9 and (tail or i + 1 < len(clips)):
+            out.append(_gap(stop, gaps, nxt - stop))
     return out
 
 
@@ -352,7 +381,8 @@ def compile(show, palette, total=None, loop=("team",), sizes=None):
     sizes: how many lights play each lane (a chase or a sparkle needs to know; 1 if not given).
     loop: the lanes team-colour lights play (team_lanes()). They last the whole celebration: a looping show
     repeats them, and they blend back to team colours at its end. The other lanes (lights left as they are)
-    play once and go back as they were when their last block ends. Either way over `back` seconds."""
+    play once and go back as they were when their last block ends (with gaps "dark": when the show ends, off
+    until then). Either way over `back` seconds."""
     show = clean(show, keep_id=True)
     length = show["length"]
     total = length if total is None else max(0.0, float(total))
@@ -360,8 +390,9 @@ def compile(show, palette, total=None, loop=("team",), sizes=None):
     if not repeat:
         total = min(total, length)
     out = {"lanes": {}, "ends": {}, "length": total, "end": show["end"], "back": show["back"]}
+    gaps = show["gaps"]
     for lane, clips in show["lanes"].items():
-        cmds = lane_cmds(clips, length, palette, (sizes or {}).get(lane, 1))
+        cmds = lane_cmds(clips, length, palette, (sizes or {}).get(lane, 1), gaps, tail=lane in loop or gaps == "dark")
         if lane in loop:
             if repeat:
                 cmds = [dict(c, t=round(c["t"] + k * length, 3)) for k in range(int(total // length) + 1) for c in cmds
@@ -370,7 +401,7 @@ def compile(show, palette, total=None, loop=("team",), sizes=None):
                 cmds = [c for c in cmds if c["t"] < total]
             end = total if cmds else 0.0
         else:
-            end = lane_end(clips, length) if cmds else 0.0
+            end = (length if gaps == "dark" else lane_end(clips, length)) if cmds else 0.0
         out["lanes"][lane], out["ends"][lane] = cmds, end
     return out
 

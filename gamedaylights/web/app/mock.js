@@ -75,11 +75,12 @@ const ENTITIES = [
 ];
 // two roles of the house's own: the TV backlights (team colours, with their own lane in "Who Dey roar") and
 // accent lights (left as they are)
-const MY_ROLES = [{id: 'r_tvglow', name: 'TV backlights', game: 'team'}, {id: 'r_accent', name: 'Accents', game: 'asis'}];
+const MY_ROLES = [{id: 'r_tvglow', name: 'TV backlights', game: 'team'}, {id: 'r_accent', name: 'Accents', game: 'asis'},
+  {id: 'r_ballxx', name: 'Who has the ball', game: 'ball'}];
 const BUILT = [{id: 'team', name: 'Team colours', game: 'team', builtin: true}, {id: 'flash', name: 'Flash on scores', game: 'asis', builtin: true}];
 const ROLES = {
   'light.family_room_tv_backlight': 'r_tvglow', 'light.family_room_corner_left': 'team', 'light.family_room_corner_right': 'team',
-  'light.family_room_cove': 'team', 'light.bar_shelves': 'team', 'light.living_room_tv_lightstrip': 'r_tvglow',
+  'light.family_room_cove': 'team', 'light.bar_shelves': 'r_ballxx', 'light.living_room_tv_lightstrip': 'r_tvglow',
   'light.living_room_shelf': 'team', 'light.family_room_twinkly': 'team', 'light.bar_neon': 'r_accent',
   'switch.bar_goal_light': 'flash', 'light.kitchen_under_cabinet': 'r_accent', 'light.living_room_floor_lamp': 'flash',
   'light.bar_pendants': 'flash', 'light.entry_sconces': 'flash',
@@ -173,6 +174,15 @@ export function createMock() {
       {start: 4.4, dur: 3.6, fx: 'chase', c1: 'secondary', c2: 'primary', b1: 1, b2: 0.3, rate: 1.8, dir: 'bounce'},
       {start: 8, dur: 2, fx: 'glow', c1: 'secondary', b1: 1, ease: 1}],
     flash: [{start: 0, dur: 6, fx: 'sparkle', c1: 'white', c2: 'current', b1: 1, b2: 0.4, rate: 0.6}]}});
+  // off between blocks: light hops along the family room and back, a block per light (like pendants in a row)
+  const hop = (start, c1) => ({start, dur: 0.6, fx: 'glow', c1, b1: 1, ease: 0.1});
+  const intro = {start: 0, dur: 1.6, fx: 'glow', c1: 'primary', b1: 0.7, ease: 0.8};
+  mine.push({id: 'my_hop', name: 'Light hop', about: '', length: 6, end: 'team', gaps: 'dark', loop: false, lanes: {
+    team: [intro, {start: 2, dur: 3.4, fx: 'breathe', c1: 'primary', c2: 'primary', b1: 0.6, b2: 0.15, rate: 1.7}], flash: [],
+    'light.family_room_corner_left': [intro, hop(2, 'primary'), hop(4.7, 'white')],
+    'light.family_room_cove': [intro, hop(2.3, 'primary'), hop(4.4, 'white')],
+    'light.family_room_corner_right': [intro, hop(2.6, 'primary'), hop(4.1, 'white')],
+    'light.family_room_twinkly': [intro, hop(2.9, 'primary'), hop(3.8, 'white')]}});
   const M = (key, label, group, def, league, kind) => ({key, label, group, default: def, try: {league, kind}});
   const MOMENTS = [
     M('football:kickoff', 'Kickoff', 'Football', 'sunrise', 'nfl', 'kickoff'), M('football:td', 'Touchdown', 'Football', 'swell', 'nfl', 'td'),
@@ -196,7 +206,7 @@ export function createMock() {
     pixels: [{id: 'tw1', name: 'Tree'}], map: lightMap, ha: 'ha1',
   });
 
-  let us = 24, them = 17, clock = 252, playing = null, playingUntil = 0, lastScoreAt = t0 - 94, cal = '', delay = 38;
+  let us = 24, them = 17, clock = 252, ball = 'us', playing = null, playingUntil = 0, lastScoreAt = t0 - 94, cal = '', delay = 38;
   const hist = () => {
     const now = Date.now() / 1000, el = now - t0;
     return [0, 20, 40, 60].map((a) => [a, clock - el + a, 3]);
@@ -216,10 +226,11 @@ export function createMock() {
     if (playing && now > playingUntil) playing = null;
     const g = {id: '401', league: 'nfl', team: 'nfl:CIN', opp: 'nfl:PIT', abbr: 'CIN', opp_abbr: 'PIT', rank: 0, start: t0 - 5400,
       state: 'in', final: false, period: 3, clock_s: Math.max(0, clock - (now - t0)), us, them,
+      situation: {pos: ball, down: 3, distance: 4, yard: 62, text: ball === 'us' ? '3rd & 4 at PIT 38' : '2nd & 7 at CIN 31'},
       clock: `${Math.floor(Math.max(0, clock - (now - t0)) / 60)}:${String(Math.floor(Math.max(0, clock - (now - t0)) % 60)).padStart(2, '0')} - 3rd`};
     const picked = Object.keys(roles).length;
     return {
-      version: '2.0.0b6', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
+      version: '2.0.0b7', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
       feed_lag: 7, last_score: `+7 (${us}-${them})`, ago: Math.round(now - lastScoreAt), hist: hist().map(([a, c, p]) => [a, c, p]),
       muted: false, skipped: null, paused_until: pausedUntil,
       rules: (() => { const n = ruleNow(); return {hold: n.hold, vacation: n.vacation ? 'Vacation mode' : null, quiet: n.quiet_rooms.map((a) => AREAS.find((x) => x.id === a)?.name || a),
@@ -231,12 +242,12 @@ export function createMock() {
       devices: [{id: 'ha1', type: 'homeassistant', kind: 'scene', name: 'Home Assistant', ok: true, error: null, active: true, team_lights: 8, flash_lights: 6},
         {id: 'tw1', type: 'twinkly', kind: 'pixels', name: 'Tree', ok: true, error: null, active: true, leds: 250}],
       ha: {in_addon: true, id: 'ha1', connected: true, ok: true, error: null, host: 'supervisor', picked,
-        team: Object.values(roles).filter((r) => gameOf(r) === 'team').length, flash: Object.values(roles).filter((r) => gameOf(r) !== 'team').length,
+        team: Object.values(roles).filter((r) => gameOf(r) !== 'asis').length, flash: Object.values(roles).filter((r) => gameOf(r) === 'asis').length,
         roles: allRoles().map((r) => ({...r, n: Object.values(roles).filter((x) => x === r.id).length}))},
-      has_pixels: true, dancing: false, airplay: false, timing: {}, viz: cfg.viz, viz_album: true, now_playing: null,
+      ball, has_pixels: true, dancing: false, airplay: false, timing: {}, viz: cfg.viz, viz_album: true, now_playing: null,
       visualizers: {glow: 'Glow', bars: 'Equalizer', rings: 'Rings', sparkle: 'Sparkle', wave: 'Wave', fire: 'Fire', strobe: 'Party strobe', spectrum: 'Spectrum'},
       teams: cfg.teams,
-      test_buttons: {nfl: [['td', 'Touchdown'], ['fg', 'Field goal'], ['kickoff', 'Kickoff'], ['opp_td', 'Their touchdown'], ['first', 'First down'], ['flag', 'Penalty flag'], ['challenge', 'Challenge flag']],
+      test_buttons: {nfl: [['td', 'Touchdown'], ['fg', 'Field goal'], ['kickoff', 'Kickoff'], ['opp_td', 'Their touchdown'], ['first', 'First down'], ['flag', 'Penalty flag'], ['challenge', 'Challenge flag'], ['ball', 'Our ball'], ['opp_ball', 'Their ball']],
         nhl: [['goal', 'Goal'], ['puckdrop', 'Puck drop'], ['opp_goal', 'Their goal']], 'eng.1': [['goal', 'Goal'], ['kickoff', 'Kick-off'], ['opp_goal', 'Their goal']]},
       league_names: {nfl: 'NFL', nhl: 'NHL', 'eng.1': 'Premier League', nba: 'NBA', mlb: 'MLB'},
     };
@@ -246,13 +257,13 @@ export function createMock() {
     tap: () => { cal = 'Got it. ESPN posts plays a minute or two late, so it gets matched shortly...'; setTimeout(() => { cal = 'Matched your tap to Q3 4:31: (Shotgun) J.Burrow pass short right to J.Chase. Delay 38s → 37s.'; delay = 37; }, 2500); return {msg: ''}; },
     saw: () => ({msg: 'Thanks. ESPN\'s scoreboard runs about 7s behind the real play; scores now allow for that. TV delay stays 38s.'}),
     delay: (b) => { delay = b.v; return {}; },
-    play: (b) => { playing = ({td: 'Touchdown', fg: 'Field goal', kickoff: 'Kickoff', opp_td: 'Their touchdown', win: 'Win'})[b.kind] || b.kind; playingUntil = Date.now() / 1000 + 8; if (b.kind === 'td') { us += 7; lastScoreAt = Date.now() / 1000; } return {}; },
+    play: (b) => { if (b.kind === 'ball' || b.kind === 'opp_ball') { ball = b.kind === 'ball' ? 'us' : 'them'; return {}; } playing = ({td: 'Touchdown', fg: 'Field goal', kickoff: 'Kickoff', opp_td: 'Their touchdown', win: 'Win'})[b.kind] || b.kind; playingUntil = Date.now() / 1000 + 8; if (b.kind === 'td') { us += 7; lastScoreAt = Date.now() / 1000; } return {}; },
     stop: () => { playing = null; return {}; },
     'devices/update': (b) => { const d = cfg.devices.find((x) => x.id === b.id); if (d && b.lights) { for (const k of Object.keys(roles)) delete roles[k]; Object.assign(roles, b.lights); } if (d) Object.assign(d, b); return {device: d}; },
     roles: (b) => {   // your roles: lights in one that's gone go to the built-in role of its kind
       const next = (b.roles || []).slice(0, 8).map((r) => ({id: /^r_[a-z0-9]{4,12}$/.test(r.id || '') ? r.id : 'r_' + Math.random().toString(36).slice(2, 8),
-        name: String(r.name || '').trim().slice(0, 30) || 'New role', game: r.game === 'asis' ? 'asis' : 'team'}));
-      const gone = Object.fromEntries(myRoles.filter((r) => !next.some((x) => x.id === r.id)).map((r) => [r.id, r.game === 'team' ? 'team' : 'flash']));
+        name: String(r.name || '').trim().slice(0, 30) || 'New role', game: ['asis', 'ball'].includes(r.game) ? r.game : 'team'}));
+      const gone = Object.fromEntries(myRoles.filter((r) => !next.some((x) => x.id === r.id)).map((r) => [r.id, r.game === 'asis' ? 'flash' : 'team']));
       for (const [k, v] of Object.entries(roles)) if (gone[v]) roles[k] = gone[v];
       for (const sh of mine) for (const id of Object.keys(gone)) delete sh.lanes[id];
       myRoles = next;

@@ -24,7 +24,13 @@ button on the Lights page adds your own, like Tree or TV strip, and each one get
 Celebrations timeline. Each light has a row there too, so one lamp can do something different, and the
 **Chase** and **Sparkle** blocks move from light to light in the order they sit on your map. A block's
 colour can be **Current** (each light as it was when the celebration began), and each celebration sets
-how long the lights take to fade back at the end.
+how long the lights take to fade back at the end. **Between blocks: Off** makes a light go dark wherever
+its row has no block, so light can hop from lamp to lamp; a row with no blocks at all leaves its light
+alone. Drag a block onto another row to copy it (Alt or Option moves it), and pinch, or Ctrl/⌘ + scroll,
+to zoom the timeline.
+
+A **Who has the ball** role (football) shows your colours while your team has the ball and the other
+team's while they do.
 
 Football teams get a short, calm celebration on each of their first downs (**Chains**). Change it on the
 Celebrations page, or turn first downs off in **Teams > Every game**.

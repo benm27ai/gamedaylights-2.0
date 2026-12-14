@@ -38,12 +38,14 @@ stay in team colours. Between games, pick an ambient theme, or let the lights da
 - **Smooth celebrations, and a timeline to make your own:** every change fades on the bulb itself and
   nothing flashes faster than about once a second. Pick a celebration for each moment (touchdown, goal,
   kickoff, win ...), or open one in the timeline editor: drag blocks (glow, breathe, dance, chase, sparkle,
-  fade, flash, dark) on a row for each light role and each light, start a block from each light's current
-  colour, set how slowly they fade back at the end, preview it on your own lights in the page, then play it
-  for real.
+  fade, flash, dark) on a row for each light role and each light, copy them from row to row, pinch to zoom
+  in to a twentieth of a second, turn lights off between blocks so light hops from lamp to lamp, start a
+  block from each light's current colour, set how slowly they fade back at the end, preview it on your own
+  lights in the page, then play it for real.
 - **Leagues:** NFL, college football, NHL, NBA, WNBA, MLB, and soccer from the Premier League and MLS to
   the World Cup, with the cups and international competitions in between.
-- **Each sport celebrates its own way:** touchdowns, field goals and (calmly) your first downs; the goal
+- **Each sport celebrates its own way:** touchdowns, field goals, (calmly) your first downs, and lights
+  that show who has the ball; the goal
   lamp; lead changes, runs and buzzer-beaters (not every basket); runs, home runs and grand slams.
 - **Set per team:** the whole game for one team, just the win for another; which lights each team uses;
   and its own TV delay for a team you watch a different way.

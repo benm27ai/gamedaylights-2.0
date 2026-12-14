@@ -166,7 +166,7 @@ class App:
         known = {r["id"]: r["game"] for r in rs}
         return {"in_addon": ha_drv.in_addon(), "id": d["id"], "connected": bool(d.get("key")),
                 "ok": bool(drv and drv.ok), "error": drv.error if drv else None, "host": d.get("host"),
-                "picked": len(picks), "team": sum(known.get(r) == "team" for r in picks.values()),
+                "picked": len(picks), "team": sum(known.get(r, "asis") != "asis" for r in picks.values()),
                 "flash": sum(known.get(r, "asis") == "asis" for r in picks.values()),
                 "roles": [dict(r, n=sum(v == r["id"] for v in picks.values())) for r in rs]}
 

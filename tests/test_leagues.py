@@ -195,8 +195,8 @@ class TestFirstDowns(unittest.TestCase):
         ]), [])
 
     def test_not_a_score_or_a_stale_reading(self):
-        self.assertEqual(run(NFL(), [downs(0, 0, "us", 3, 5, 90), downs(6, 0, "us", 1, 10, 65)]),
-                         [("us", "td", 6)])   # a touchdown: the score's celebration only
+        self.assertEqual([e for e in run(NFL(), [downs(0, 0, "us", 3, 5, 90), downs(6, 0, "us", 1, 10, 65)])
+                          if e[1] not in ("ball", "opp_ball")], [("us", "td", 6)])   # the score's celebration only
         lg, memo = NFL(), {}
         lg.detect(game(0, 0), downs(0, 0, "us", 3, 2, 40), memo)
         memo["downs"]["at"] -= 200   # minutes without a reading: we can't tell what we missed
@@ -217,6 +217,16 @@ class TestFirstDowns(unittest.TestCase):
         self.assertEqual(g["situation"], {"pos": "us", "down": 3, "distance": 2, "yard": 45, "text": "3rd & 2 at CIN 45"})
         self.assertIsNone(espn.situation(None, "4", "33"))
         self.assertIsNone(espn.situation({"down": -1, "possession": ""}, "4", "33")["down"])   # between plays
+
+    def test_who_has_the_ball(self):
+        ev = [e for e in run(NFL(), [
+            game(0, 0), downs(0, 0, "them", 1, 10, 25), downs(0, 0, "them", 2, 6, 29),   # theirs from the start
+            game(0, 0), downs(0, 0, "them", 3, 6, 29),       # a poll without it changes nothing
+            downs(0, 0, "us", 1, 10, 20, "X punts 45 yards"), downs(0, 0, "us", 2, 4, 26),
+            downs(0, 0, "them", 1, 10, 50, "pass INTERCEPTED"), downs(0, 0, "them", 1, 10, 50, state="post"),
+        ]) if e[1] in ("ball", "opp_ball")]
+        self.assertEqual(ev, [("them", "opp_ball", 0), ("us", "ball", 0), ("them", "opp_ball", 0)])
+        self.assertIn(("ball", "Our ball"), NFL().test_buttons)
 
     def test_it_has_a_calm_default(self):
         from gamedaylights import shows

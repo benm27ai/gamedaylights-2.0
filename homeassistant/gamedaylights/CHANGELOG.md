@@ -56,6 +56,27 @@ Versions before 2.0 are the original project's.
     in team colours. Quiet rooms are hatched on the light map.
   - The Game page says when a rule is holding the lights back, and when it last did. The test buttons
     always play.
+- **Lights off between blocks, a timeline you can zoom, drag to copy, and who has the ball** (2.0.0b7):
+  - **Between blocks**, a new setting for each celebration: **Off** (a light is lit only while a block is
+    on its row, like a stage show, so light can hop from one pendant to the next), **Hold the look** (as
+    before: a light keeps the last block's look until its next one) or **As they were**. A row with no
+    blocks at all leaves its lights alone either way. New celebrations start with Off; built-in and saved
+    ones keep Hold the look.
+  - **Leave a light out** of a celebration from its row on the timeline (the crossed-out eye): it stays as
+    it is. The link button brings it back.
+  - **Zoom**: pinch on a trackpad or a touch screen, Ctrl/⌘ + scroll, the − and + in the timeline's corner,
+    or the + and − keys (0 fits it all again). The moment under your fingers stays put, the row names stay
+    on screen while the lanes scroll, blocks snap to 0.05 s when you're in close, and grid lines run down
+    the lanes. A tip shows a block's times while you drag it.
+  - **Drag a block onto another row** to copy it there, or hold Alt (Option on a Mac) to move it. It goes
+    exactly where you drop it, over what's there (blocks it overlaps are cut back). A light or role that
+    was following its role gets blocks of its own first. Escape cancels a drag; Undo takes a drop back.
+  - **Who has the ball** (football): a new kind of light role. Its lights show your team's colours while
+    your team has the ball and the other team's while they do, timed to your TV like a score. Make one on
+    **Lights › Roles** and put a light in it. In a celebration it plays like a team-colour role. The Game
+    page marks who has the ball and shows the down and distance; **Our ball** and **Their ball** test
+    buttons try it.
+  - A sheet (like Roles) now closes when you go to another page, Back included.
 - **First downs, a "Current" colour, and a slow fade back** (2.0.0b6):
   - **First downs** (NFL and college football): a short, calm celebration each time your team moves the
     chains, read from ESPN's down and distance. It starts with **Chains**, a new built-in: the room dims

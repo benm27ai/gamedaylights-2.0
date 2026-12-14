@@ -20,26 +20,32 @@ export const BUILTIN_ROLES = [
   {id: 'flash', name: 'Flash on scores', game: 'asis', builtin: true},
 ];
 export const LANES = BUILTIN_ROLES.map(({id, name}) => ({id, name}));
-export const GAMES = {team: 'Team colours all game', asis: 'Left as they are'};
+export const GAMES = {team: 'Team colours all game', asis: 'Left as they are', ball: 'Who has the ball'};
+/** Whether a role's lights are the app's all game (team colours, who has the ball): colour lights, and in a
+ * celebration they play like team lights. */
+export const takesOver = (game) => game !== 'asis';
 export const ROLE_ID = /^r_[a-z0-9]{4,12}$/;
 export const LIGHT_ID = /^(light|switch)\.[a-z0-9_]{1,80}$/;   // a lane of a light's own
 export const MAX_ROLES = 8;
 export const MAX_LIGHT_LANES = 48;
 export const DIRS = ['fwd', 'back', 'bounce'];
 /** The built-in lane a role of this kind follows when a show has no lane of its own for it. */
-export const baseLane = (game) => (game === 'team' ? 'team' : 'flash');
+export const baseLane = (game) => (takesOver(game) ? 'team' : 'flash');
 /** The lane a role plays in a show: its own, if the show has one, else the built-in lane of its kind. */
 export const laneOf = (show, role) => (Object.hasOwn(show.lanes, role.id) ? role.id : baseLane(role.game));
 /** The lane a light plays: its own, if the show has one, else its role's. */
 export const laneFor = (show, id, role) => (Object.hasOwn(show.lanes, id) ? id : laneOf(show, role));
 /** The lanes team-colour roles play (they last the whole celebration; see compile). */
-export const teamLanes = (show, roles) => ['team', ...roles.filter((r) => r.game === 'team').map((r) => laneOf(show, r))];
+export const teamLanes = (show, roles) => ['team', ...roles.filter((r) => takesOver(r.game)).map((r) => laneOf(show, r))];
 export const MIN_RATE = {breathe: 1.6, dance: 0.8, flash: 0.8, chase: 0.6, sparkle: 0.4};
 export const GAP = 0.3;
 export const MAX_LENGTH = 60;
 export const WHITE = [255, 236, 214];
 export const MAX_BACK = 30;   // the slowest fade back to how the lights were, in seconds
 export const BACK = 1.5;      // the fade back a show gets unless it says
+/** What a light does between its blocks (a lane with no blocks at all leaves its lights alone). */
+export const GAPS = {hold: 'Hold the look', dark: 'Off', current: 'As they were'};
+export const TAIL = 0.4;      // seconds a light takes to go off (or back) when a block ends and nothing follows
 const FX_IDS = FX.map((f) => f.id);
 
 const num = (v, d, lo, hi) => { v = Number(v); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
@@ -67,7 +73,7 @@ export function clean(show = {}) {
   const out = {
     id: show.id || '', name: String(show.name || '').trim() || 'My celebration', about: show.about || '',
     length: r2(num(show.length, 8, 0, MAX_LENGTH)), end: show.end === 'hold' ? 'hold' : 'team',
-    back: r2(num(show.back, BACK, 0, MAX_BACK)), loop: !!show.loop,
+    back: r2(num(show.back, BACK, 0, MAX_BACK)), gaps: Object.hasOwn(GAPS, show.gaps) ? show.gaps : 'hold', loop: !!show.loop,
     builtin: !!show.builtin, lanes: {},
   };
   const own = [...Object.keys(lanes).filter((k) => ROLE_ID.test(k)).slice(0, MAX_ROLES * 2),
@@ -170,12 +176,20 @@ function clipCmds(c, stop, pal, n = 1) {
   return out;
 }
 
-export function laneCmds(clips, length, pal, n = 1) {
+/** Where a lane has no block: off, or back to how each light was. */
+const gapCmd = (t, gaps, room) => (gaps === 'dark' ? cmd(t, null, null, 0, Math.min(TAIL, room), false)
+  : cmd(t, null, 'current', 1, Math.min(TAIL, room), null));
+
+/** A lane's commands. gaps: what its lights do between blocks (GAPS; "dark": off until the first one too); tail: and after the last. */
+export function laneCmds(clips, length, pal, n = 1, gaps = 'hold', tail = true) {
   const out = [];
+  if (gaps === 'dark' && clips.length && clips[0].start >= GAP - 1e-9) out.push(gapCmd(0, gaps, clips[0].start));
   clips.forEach((c, i) => {
     const next = i + 1 < clips.length ? clips[i + 1].start : length;
     const stop = Math.min(c.start + c.dur, next, length);
-    if (stop - c.start >= GAP - 1e-9) out.push(...clipCmds(c, stop, pal, n));
+    if (stop - c.start < GAP - 1e-9) return;
+    out.push(...clipCmds(c, stop, pal, n));
+    if (gaps !== 'hold' && next - stop >= GAP - 1e-9 && (tail || i + 1 < clips.length)) out.push(gapCmd(stop, gaps, next - stop));
   });
   return out;
 }
@@ -195,7 +209,7 @@ export function compile(show, pal, total, loop = ['team'], sizes = {}) {
   const loops = new Set(loop);
   const out = {lanes: {}, ends: {}, length: total, end: show.end, back: show.back};
   for (const [lane, clips] of Object.entries(show.lanes)) {
-    let cmds = laneCmds(clips, length, pal, sizes[lane] || 1), end;
+    let cmds = laneCmds(clips, length, pal, sizes[lane] || 1, show.gaps, loops.has(lane) || show.gaps === 'dark'), end;
     if (loops.has(lane)) {
       if (repeat) {
         const reps = [];
@@ -205,7 +219,7 @@ export function compile(show, pal, total, loop = ['team'], sizes = {}) {
         cmds = reps;
       } else cmds = cmds.filter((c) => c.t < total);
       end = cmds.length ? total : 0;
-    } else end = cmds.length ? Math.min(length, Math.max(0, ...clips.map((c) => c.start + c.dur))) : 0;
+    } else end = !cmds.length ? 0 : show.gaps === 'dark' ? length : Math.min(length, Math.max(0, ...clips.map((c) => c.start + c.dur)));
     out.lanes[lane] = cmds;
     out.ends[lane] = end;
   }
@@ -243,10 +257,11 @@ export function groupLights(show, roles, lights, kindOf = () => 'color') {
   const out = new Map();
   for (const role of roles) {
     for (const id of lights[role.id] || []) {
-      const ro = role.game === 'team' && kindOf(id) !== 'color' ? flash : role;
+      const ro = takesOver(role.game) && kindOf(id) !== 'color' ? flash : role;
       const lane = laneFor(show, id, ro);
-      const key = `${lane}|${ro.game}`;
-      if (!out.has(key)) out.set(key, {lane, game: ro.game, ids: []});
+      const game = takesOver(ro.game) ? 'team' : 'asis';   // (who has the ball plays like team colours)
+      const key = `${lane}|${game}`;
+      if (!out.has(key)) out.set(key, {lane, game, ids: []});
       out.get(key).ids.push(id);
     }
   }
