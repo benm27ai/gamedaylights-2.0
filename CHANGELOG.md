@@ -7,8 +7,10 @@ Docker tags for each version are on the [releases page](https://github.com/benm2
 GamedayLights 2.0 is a fork of [roundmango/gamedaylights](https://github.com/roundmango/gamedaylights).
 Versions before 2.0 are the original project's.
 
-- **Test builds are now numbered 2.0.0-alpha.N.** Home Assistant ranks 2.0.0-dev above 2.0.0-dev.2 and
-  2.0.0-dev.3, so it never offered those two as updates. 2.0.0-alpha.3 has everything from both.
+- **Test builds are now numbered 2.0.0b3, 2.0.0b4 and so on; the release will be 2.0.0.** Home
+  Assistant's update button didn't count the earlier hyphenated builds (2.0.0-dev.2, 2.0.0-dev.3) as newer
+  than 2.0.0-dev, so it showed "Up-to-date". 2.0.0b3 is newer than every earlier test build, and has
+  everything from them.
 - **A new interface, built from scratch:**
   - A sidebar on computers, an icon rail on tablets and a tab bar on phones.
   - The interface takes on the colour of the team that's playing.
@@ -22,25 +24,25 @@ Versions before 2.0 are the original project's.
   - Groups are hidden by default, so no bulb is driven twice; a toggle shows them.
   - Switches are optional: a plug with a goal lamp on it can flash on scores.
   - Picks save as you go.
-- **Smooth celebrations on Home Assistant lights** (2.0.0-alpha.3): the hard colour cuts every 0.6 s are
+- **Smooth celebrations on Home Assistant lights** (2.0.0b3): the hard colour cuts every 0.6 s are
   gone. Each moment plays a celebration made of blocks that fade on the bulb itself (glow, breathe,
   dance, fade, flash, dark), with commands at least 0.3 s apart and flashes capped at about one a second.
   New defaults: Swell for big scores, Glow for smaller ones, Nod for extra points, Sunrise for kickoff,
   Flag wave, Victory (repeats through the win) and Fade out. Classic keeps the old style, slowed down.
-- **Celebrations page and timeline editor** (2.0.0-alpha.3): choose the celebration for each moment, try it
+- **Celebrations page and timeline editor** (2.0.0b3): choose the celebration for each moment, try it
   on your lights, or make your own on a Limelight-style timeline: a lane per light role, blocks you drag
   and stretch, colours from the team (or any colour), a live preview of your lights, undo, and
   **Play on my lights**.
-- **Light map** (2.0.0-alpha.3): **Lights › Map** shows a floor plan for each floor. Rooms come from your Home
+- **Light map** (2.0.0b3): **Lights › Map** shows a floor plan for each floor. Rooms come from your Home
   Assistant areas and are laid out for you; drag them into place, drag a corner to resize, and drag each
   light to where it is. The map shows what every light is doing now, and plays any celebration in the
   page. Lights play in map order, so neighbours alternate in the team look and a dance moves from one
   light to the next.
-- **Choose the lights for each moment** (2.0.0-alpha.3): on the Celebrations page every moment has its own
+- **Choose the lights for each moment** (2.0.0b3): on the Celebrations page every moment has its own
   set of lights, so a penalty flag can light just the basement while a touchdown lights the whole house.
   Tap lights on the map or tick them room by room. A light that sits a moment out keeps doing what it was
   doing. Twinkly lights can sit out too.
-- **House rules** (2.0.0-alpha.4): a new page for when the lights hold back.
+- **House rules** (2.0.0b3): a new page for when the lights hold back.
   - **Bedtime:** pick bed or sleep sensors from Home Assistant (a bed sensor, a "goodnight" helper, a
     sleep-mode switch). Once everyone's in bed (or anyone, if you choose), scores don't set off
     celebrations or sounds; team colours stay as they are.
@@ -54,6 +56,19 @@ Versions before 2.0 are the original project's.
     in team colours. Quiet rooms are hatched on the light map.
   - The Game page says when a rule is holding the lights back, and when it last did. The test buttons
     always play.
+- **A row for every light on the timeline, and motion through the room** (2.0.0b5): under each role's
+  row the editor now has a row per light, in map order, with a fold to hide them. A light plays its role's
+  blocks (shown faintly, as that light sees them) until you give it **Own blocks**. Two new blocks move
+  through the room: **Chase** sends a light from one light to the next in map order (forwards, backwards
+  or back and forth) and **Sparkle** lights them one at a time all over the house. New built-in
+  celebrations use them: **Lap of honour** and **Twinkle**. Clicking a lane picks where **Add** puts the
+  next block. Fixed: the **Own lane** button sometimes missed a click.
+- **Light roles of your own** (2.0.0b4): put lights into roles like Tree, TV strip or Ceiling, from the
+  role menu on each light or the **Roles** sheet on the Lights page (up to eight). Each role is either
+  team colours all game or left as it is. On the timeline every role has its own lane: a role plays the
+  Team colours or Flash lane until you give it one of its own, and an empty lane of its own leaves those
+  lights as they are. Delete a role and its lights go back to Team colours or Flash on scores. The Game
+  page counts lights by role.
 - **Flash on scores works on any light:** colour lights follow the celebration's flash lane, white-only
   lights follow its brightness, and on/off lights and switches switch with it.
 - **Teams page:**

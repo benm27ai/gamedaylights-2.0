@@ -1,6 +1,13 @@
 """Celebrations for Home Assistant lights: short timelines ("shows") that play on a score, a win, a kickoff.
 
-A show has a lane per light role ("team" lights, "flash" lights) and clips on each lane, in seconds:
+Lights are put into roles. Two are built in: "team" (team colours all game) and "flash" (left as they are,
+joining in when they're on). You can add your own ("Tree", "Ceiling", "Accents" ...), each one either kind
+(`game`: "team" or "asis"), kept in config.json under "roles"; each light's role is in the Home Assistant
+device's "lights" map.
+A show has a lane per role and clips on each lane. The "team" and "flash" lanes are always there; a role of
+your own follows the built-in lane of its kind until the show gives it a lane of its own. A light can have a
+lane of its own too, keyed by its entity id ("light.kitchen_pendant"): it plays that instead of its role's.
+Lights that play the same lane play it together, in map order. Clips, in seconds:
   {"start": 2, "dur": 4, "fx": "breathe", "c1": "secondary", "c2": "primary", "b1": 1, "b2": 0.5, "rate": 2.4}
 Effects are built for Zigbee / Z-Wave speed: a few commands a second at most, each one using the light's
 own `transition` so the bulb fades by itself, smoothly, instead of being stepped:
@@ -9,6 +16,10 @@ own `transition` so the bulb fades by itself, smoothly, instead of being stepped
   breathe  swell between c1/b1 and c2/b2, one breath every `rate` s
   dance    neighbouring lights trade c1 and c2 every `rate` s, crossfading
   flash    c1/b1 then c2/b2, every `rate` s: never faster than FLASH_MIN (comfort)
+  chase    c1/b1 travels from light to light in map order, one pass every `rate` s (`dir`: "fwd", "back" or
+           "bounce"), and each light it leaves settles to c2/b2
+  sparkle  a light at a time, in a shuffled order (every light once a round, the same every time), lights
+           up in c1/b1 and settles back to c2/b2; one every `rate` s, the rest at c2/b2
   dark     fade off (over `ease` s)
 Colours: "primary" / "secondary" (the team's two), "white", or "#rrggbb".
 Built-in shows live in web/presets.json (the web page reads the same file for its preview); shows you make
@@ -24,9 +35,19 @@ from pathlib import Path
 from .leagues import LEAGUES
 
 PRESETS_FILE = Path(__file__).parent / "web" / "presets.json"
-FX = ("glow", "fade", "breathe", "dance", "flash", "dark")
-LANES = ("team", "flash")
-MIN_RATE = {"breathe": 1.6, "dance": 0.8, "flash": 0.8}   # flash: at most 1.25 a second
+FX = ("glow", "fade", "breathe", "dance", "flash", "chase", "sparkle", "dark")
+DIRS = ("fwd", "back", "bounce")   # which way a chase goes, in map order
+LANES = ("team", "flash")    # the built-in roles' lanes: every show has them
+GAMES = ("team", "asis")     # what a role's lights do all game: team colours, or stay as they are
+BUILTIN_ROLES = (
+    {"id": "team", "name": "Team colours", "game": "team", "builtin": True},
+    {"id": "flash", "name": "Flash on scores", "game": "asis", "builtin": True},
+)
+ROLE_ID = re.compile(r"r_[a-z0-9]{4,12}")
+LIGHT_ID = re.compile(r"(light|switch)\.[a-z0-9_]{1,80}")   # a lane of a light's own
+MAX_ROLES = 8                # of your own, on top of the built-in two
+MAX_LIGHT_LANES = 48
+MIN_RATE = {"breathe": 1.6, "dance": 0.8, "flash": 0.8, "chase": 0.6, "sparkle": 0.4}   # flash: at most 1.25 a second
 GAP = 0.3            # seconds between two commands to the same lights: Zigbee needs the room
 MAX_LENGTH = 60.0
 MAX_CLIPS = 40
@@ -78,6 +99,7 @@ def clean_clip(c):
         "b2": round(_num(c.get("b2"), 0.5, 0.0, 1.0), 2),
         "rate": round(_num(c.get("rate"), 2.0, MIN_RATE.get(fx, 0.8), 10.0), 2),
         "ease": round(_num(c.get("ease"), 0.8, 0.0, 10.0), 2),
+        "dir": c.get("dir") if c.get("dir") in DIRS else "fwd",
     }
 
 
@@ -94,10 +116,76 @@ def clean(show, keep_id=False):
         "loop": bool(s.get("loop")),
         "lanes": {},
     }
-    for lane in LANES:
-        clips = [clean_clip(c) for c in (lanes.get(lane) or [])[:MAX_CLIPS] if isinstance(c, dict)]
+    own = [k for k in lanes if isinstance(k, str) and ROLE_ID.fullmatch(k)][:MAX_ROLES * 2]
+    own += [k for k in lanes if isinstance(k, str) and LIGHT_ID.fullmatch(k)][:MAX_LIGHT_LANES]
+    for lane in list(LANES) + own:
+        raw = lanes.get(lane) if isinstance(lanes.get(lane), list) else []
+        clips = [clean_clip(c) for c in raw[:MAX_CLIPS] if isinstance(c, dict)]
         out["lanes"][lane] = sorted((c for c in clips if c["start"] < out["length"]), key=lambda c: c["start"])
     return out
+
+
+# ---------------------------------------------------------------- roles
+
+def base_lane(game):
+    """The built-in lane a role of this kind follows."""
+    return "team" if game == "team" else "flash"
+
+
+def clean_roles(rs):
+    """Your own roles, made safe: [{"id": "r_...", "name", "game": "team" | "asis"}], at most MAX_ROLES."""
+    out, seen = [], set(LANES)
+    for r in rs if isinstance(rs, list) else []:
+        if not isinstance(r, dict):
+            continue
+        rid = str(r.get("id") or "")
+        if not ROLE_ID.fullmatch(rid) or rid in seen:
+            rid = "r_" + uuid.uuid4().hex[:6]
+        out.append({"id": rid, "name": " ".join(str(r.get("name") or "").split())[:30] or "New role",
+                    "game": "asis" if r.get("game") == "asis" else "team"})
+        seen.add(rid)
+        if len(out) >= MAX_ROLES:
+            break
+    return out
+
+
+def roles(cfg):
+    """Every role: the built-in two, then yours."""
+    return [dict(r) for r in BUILTIN_ROLES] + [dict(r, builtin=False) for r in clean_roles(cfg.get("roles") or [])]
+
+
+def lane_of(show, role):
+    """The lane a role plays in a show: its own if the show has one, else the built-in lane of its kind."""
+    return role["id"] if role["id"] in show["lanes"] else base_lane(role["game"])
+
+
+def lane_for(show, light, role):
+    """The lane a light plays: its own if the show has one, else its role's."""
+    return light if light in show["lanes"] else lane_of(show, role)
+
+
+def team_lanes(show, rs):
+    """The lanes team-colour roles play in this show (they last the whole celebration; see compile)."""
+    return {lane_of(show, r) for r in rs if r["game"] == "team"} | {"team"}
+
+
+def save_roles(cfg, rs):
+    """Replace your roles. Lights in a role that's gone go to the built-in role of its kind, and your shows
+    lose its lane. Returns every role."""
+    new = clean_roles(rs)
+    with cfg.lock:
+        old = {r["id"]: r for r in clean_roles(cfg.get("roles") or [])}
+        keep = {r["id"] for r in new}
+        gone = {rid: base_lane(r["game"]) for rid, r in old.items() if rid not in keep}
+        cfg.data["roles"] = new
+        if gone:
+            for d in cfg.get("devices") or []:
+                if d.get("type") == "homeassistant" and isinstance(d.get("lights"), dict):
+                    d["lights"] = {i: gone.get(r, r) for i, r in d["lights"].items()}
+            cfg.data["shows"] = [dict(x, lanes={k: v for k, v in (x.get("lanes") or {}).items() if k not in gone})
+                                 for x in cfg.get("shows") or []]
+        cfg.save()
+    return roles(cfg)
 
 
 # ---------------------------------------------------------------- compile
@@ -115,14 +203,75 @@ def resolve(colour, palette):
 
 
 def _cmd(t, part, rgb, bri, tr, sw):
-    """One command. part: None = every light in the lane, 0 / 1 = every other light (for dance).
+    """One command. part: None = every light in the lane, [k, m] = lights k, k + m, k + 2m ... in map order
+    ([0, 2] / [1, 2]: every other light, for dance; [i, n] of a lane's n lights: light i alone, for chase).
     rgb None = off. sw: what a plain on/off light does (True on, False off, None leave it)."""
     return {"t": round(t, 3), "part": part, "rgb": rgb, "bri": round(bri, 3) if rgb else 0.0,
             "tr": round(max(0.0, tr), 2), "sw": sw}
 
 
-def _clip_cmds(c, stop, palette):
-    """Commands for one clip that has to be done by `stop` (the next clip, or the end of the show)."""
+def hits(part, i):
+    """Whether a command for `part` reaches light i (counted in map order from 0)."""
+    return part is None or i % part[1] == part[0]
+
+
+def _path(c, n):
+    """Which light the head of a chase or sparkle is on at each step: chase in map order, sparkle at random
+    (a fixed sequence for the clip, so the preview and the lights agree; never the same light twice running)."""
+    if c["fx"] == "chase":
+        k = 0
+        while True:
+            if n < 2:
+                yield 0
+            elif c["dir"] == "back":
+                yield n - 1 - k % n
+            elif c["dir"] == "bounce":
+                j = k % (2 * n - 2)
+                yield j if j < n else 2 * n - 2 - j
+            else:
+                yield k % n
+            k += 1
+    # sparkle: every light once a round, in a shuffled order (a seeded shuffle, so it's the same every time)
+    seed, prev = (int(round(c["start"] * 100)) % 2147483646 + 1) * 16807 % 2147483647, -1
+    while True:
+        order = list(range(n))
+        for j in range(n - 1, 0, -1):
+            seed = seed * 48271 % 2147483647
+            r = seed % (j + 1)
+            order[j], order[r] = order[r], order[j]
+        if n > 1 and order[0] == prev:
+            order[0], order[1] = order[1], order[0]
+        yield from order
+        prev = order[-1]
+
+
+def _travel(c, s, stop, last, c1, c2, n):
+    """chase / sparkle: a head that moves from light to light; the light it leaves settles to c2/b2."""
+    out = []
+    if c["fx"] == "sparkle":   # everyone to the background first, then the sparkles
+        out.append(_cmd(s, None, c2, c["b2"], min(c["ease"], stop - s), c["b2"] >= 0.5))
+    step = max(c["rate"] / n, GAP) if c["fx"] == "chase" else c["rate"]
+    t = s + (step if c["fx"] == "sparkle" else 0.0)
+    path, prev, k = _path(c, n), None, 0
+    head_tr, tail_tr = min(0.25, step / 2), min(step * 2.5, 1.5)
+    while t <= last + 1e-9 or (k == 0 and t < stop):
+        if n == 1:   # one light: on, then back, in turn
+            on = k % 2 == 0
+            out.append(_cmd(t, None, c1 if on else c2, c["b1"] if on else c["b2"], head_tr if on else tail_tr,
+                            True if on else c["b2"] >= 0.5))
+        else:
+            i = next(path)
+            if prev is not None and prev != i:
+                out.append(_cmd(t, [prev, n], c2, c["b2"], tail_tr, c["b2"] >= 0.5))
+            out.append(_cmd(t, [i, n], c1, c["b1"], head_tr, True))
+            prev = i
+        t, k = t + step, k + 1
+    return out
+
+
+def _clip_cmds(c, stop, palette, n=1):
+    """Commands for one clip that has to be done by `stop` (the next clip, or the end of the show).
+    n: how many lights play the lane (a chase goes from one to the next)."""
     s, out = c["start"], []
     last = stop - GAP           # the next clip's first command needs room too
     c1, c2 = resolve(c["c1"], palette), resolve(c["c2"], palette)
@@ -148,8 +297,8 @@ def _clip_cmds(c, stop, palette):
         while t <= last + 1e-9 or k == 0:
             a, b = (c1, c2) if k % 2 == 0 else (c2, c1)
             tr = min(step * 0.75, stop - t)
-            out.append(_cmd(t, 0, a, c["b1"], tr, True if k == 0 else None))
-            out.append(_cmd(t, 1, b, c["b1"], tr, True if k == 0 else None))
+            out.append(_cmd(t, [0, 2], a, c["b1"], tr, True if k == 0 else None))
+            out.append(_cmd(t, [1, 2], b, c["b1"], tr, True if k == 0 else None))
             t, k = t + step, k + 1
     elif fx == "flash":
         half, t, k = c["rate"] / 2, s, 0
@@ -158,16 +307,18 @@ def _clip_cmds(c, stop, palette):
             out.append(_cmd(t, None, c1 if on else c2, c["b1"] if on else c["b2"], 0.0 if on else min(0.25, half - 0.05),
                             True if on else c["b2"] >= 0.5))
             t, k = t + half, k + 1
+    elif fx in ("chase", "sparkle"):
+        out += _travel(c, s, stop, last, c1, c2, max(1, int(n)))
     return out
 
 
-def lane_cmds(clips, length, palette):
+def lane_cmds(clips, length, palette, n=1):
     out = []
     for i, c in enumerate(clips):
         nxt = clips[i + 1]["start"] if i + 1 < len(clips) else length
         stop = min(c["start"] + c["dur"], nxt, length)
         if stop - c["start"] >= GAP - 1e-9:
-            out += _clip_cmds(c, stop, palette)
+            out += _clip_cmds(c, stop, palette, n)
     return out
 
 
@@ -181,23 +332,33 @@ def play_length(show, event_length):
     return float(event_length) if show.get("loop") else float(show["length"])
 
 
-def compile(show, palette, total=None):
-    """Show + this game's colours -> {"team": [cmd], "flash": [cmd], "team_end": s, "flash_end": s, "length": s}.
-    total: how long to play (a looping show repeats until then)."""
+def compile(show, palette, total=None, loop=("team",), sizes=None):
+    """Show + this game's colours -> {"lanes": {lane: [cmd]}, "ends": {lane: s}, "length": s, "end": ...}.
+    total: how long to play (a looping show repeats until then).
+    sizes: how many lights play each lane (a chase or a sparkle needs to know; 1 if not given).
+    loop: the lanes team-colour lights play (team_lanes()). They last the whole celebration: a looping show
+    repeats them, and they blend back to team colours at its end. The other lanes (lights left as they are)
+    play once and go back as they were when their last block ends."""
     show = clean(show, keep_id=True)
     length = show["length"]
     total = length if total is None else max(0.0, float(total))
-    team = lane_cmds(show["lanes"]["team"], length, palette)
-    if show["loop"] and length >= 2:   # repeat the team lane until `total`
-        team = [dict(c, t=round(c["t"] + k * length, 3)) for k in range(int(total // length) + 1) for c in team
-                if c["t"] + k * length < total - GAP]
-    else:
+    repeat = show["loop"] and length >= 2
+    if not repeat:
         total = min(total, length)
-        team = [c for c in team if c["t"] < total]
-    flash = lane_cmds(show["lanes"]["flash"], length, palette)   # never loops: the room lights go back after one pass
-    return {"team": team, "flash": flash, "length": total,
-            "team_end": total if team else 0.0, "flash_end": lane_end(show["lanes"]["flash"], length) if flash else 0.0,
-            "end": show["end"]}
+    out = {"lanes": {}, "ends": {}, "length": total, "end": show["end"]}
+    for lane, clips in show["lanes"].items():
+        cmds = lane_cmds(clips, length, palette, (sizes or {}).get(lane, 1))
+        if lane in loop:
+            if repeat:
+                cmds = [dict(c, t=round(c["t"] + k * length, 3)) for k in range(int(total // length) + 1) for c in cmds
+                        if c["t"] + k * length < total - GAP]
+            else:
+                cmds = [c for c in cmds if c["t"] < total]
+            end = total if cmds else 0.0
+        else:
+            end = lane_end(clips, length) if cmds else 0.0
+        out["lanes"][lane], out["ends"][lane] = cmds, end
+    return out
 
 
 # ---------------------------------------------------------------- moments (which show plays when)

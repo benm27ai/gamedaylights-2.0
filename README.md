@@ -23,8 +23,9 @@ stay in team colours. Between games, pick an ambient theme, or let the lights da
   on-off and what's on now; pick a whole room at once; see each light's colour live; blink one to find it.
   Groups are hidden by default so no bulb is driven twice. Switches can join in: a plug with a goal lamp
   on it flashes on scores.
-- **Two roles for a light:** **team colours** (the whole game, and the full celebration on every score)
-  or **flash on scores** (left as it is, and joins in when your team scores if it's on).
+- **Light roles:** **team colours** (the whole game, and the full celebration on every score), **flash
+  on scores** (left as it is, and joins in when your team scores if it's on), or roles of your own, like
+  Tree or TV strip, each with its own lane in a celebration.
 - **A map of your house:** rooms from Home Assistant, each light where it really is. It shows what your
   lights are doing now, plays celebrations so you can watch them without the real lights, and sets the
   order lights play in: a dance moves from one light to its neighbour.
@@ -36,8 +37,8 @@ stay in team colours. Between games, pick an ambient theme, or let the lights da
   bedroom sits games out after 10 PM.
 - **Smooth celebrations, and a timeline to make your own:** every change fades on the bulb itself and
   nothing flashes faster than about once a second. Pick a celebration for each moment (touchdown, goal,
-  kickoff, win ...), or open one in the timeline editor: drag blocks (glow, breathe, dance, fade, flash,
-  dark) on a lane per light role, preview it on your own lights in the page, then play it for real.
+  kickoff, win ...), or open one in the timeline editor: drag blocks (glow, breathe, dance, chase, sparkle,
+  fade, flash, dark) on a row for each light role and each light, preview it on your own lights in the page, then play it for real.
 - **Leagues:** NFL, college football, NHL, NBA, WNBA, MLB, and soccer from the Premier League and MLS to
   the World Cup, with the cups and international competitions in between.
 - **Each sport celebrates its own way:** touchdowns and field goals; the goal lamp; lead changes, runs and
@@ -81,8 +82,14 @@ run GamedayLights with Python instead (below) and connect it with a token.
 Inside the add-on, Home Assistant is connected already. On your phone, open
 `http://homeassistant.local:8471`.
 
-The add-on installs the image CI publishes to `ghcr.io/benm27ai/gamedaylights-2.0` when a version is
-tagged (`vX.Y.Z`, matching `version` in `homeassistant/gamedaylights/config.yaml`).
+The add-on installs the image CI publishes to `ghcr.io/benm27ai/gamedaylights-2.0`, tagged with the
+`version` in `homeassistant/gamedaylights/config.yaml`: on each push to the test branch, and when a version
+is tagged (`vX.Y.Z`).
+
+> **Versions must always increase in a way HA understands (2.0.0b1 < 2.0.0b2 < 2.0.0).** Bump the version
+> on every change you want to install, because HA only offers an update when the version number goes up.
+> Test builds are `2.0.0b3`, `2.0.0b4` and so on; the release is plain `2.0.0`. Never use a hyphenated
+> suffix like `-dev` or `-dev.2`: HA doesn't count `2.0.0-dev.2` as newer than `2.0.0-dev`.
 
 ### Python 3.9+
 
@@ -130,8 +137,7 @@ celebrations timeline follows Limelight's.
 
 ## What's next
 
-From [SPEC.md](SPEC.md), in order: your own light roles with a lane each on the timeline, sounds on the
-timeline, and a kitchen-tablet card for Home Assistant.
+From [SPEC.md](SPEC.md), in order: sounds on the timeline, and a kitchen-tablet card for Home Assistant.
 
 ## Disclaimer
 

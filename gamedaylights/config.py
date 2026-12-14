@@ -42,6 +42,7 @@ DEFAULT_CONFIG = {
     "team_settings": {},    # team key -> overrides of TEAM_DEFAULTS
     "celebrations": {},     # moment ("football:td", "opp", "win" ...) -> show id; missing = shows.default_for
     "shows": [],            # celebrations you made in the timeline editor (see shows.py)
+    "roles": [],            # your own light roles: [{"id": "r_...", "name", "game": "team" | "asis"}] (shows.py)
     "left_out": {},         # moment -> lights (entity / device ids) that sit it out; missing = every light joins in
     "map": {"rooms": {}, "pins": {}},   # the light map: rooms and lights on a floor plan (see lightmap.py)
     "rules": {"bed": {"ids": [], "need": "all"}, "vacation": None, "limelight": True, "quiet": {}},   # house rules (rules.py)

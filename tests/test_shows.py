@@ -10,11 +10,11 @@ from gamedaylights.leagues import LEAGUES
 PAL = {"hue": [(0, 34, 68), (105, 190, 40)]}
 
 
-def gaps(cmds):
-    """Smallest time between two commands that hit the same lights."""
+def gaps(cmds, n=4):
+    """Smallest time between two commands that hit the same light, for a lane of n lights."""
     out = []
-    for part in (0, 1):
-        ts = sorted(c["t"] for c in cmds if c["part"] in (None, part))
+    for i in range(n):
+        ts = sorted(c["t"] for c in cmds if shows.hits(c["part"], i))
         out += [b - a for a, b in zip(ts, ts[1:])]
     return min(out) if out else None
 
@@ -32,21 +32,21 @@ class TestShows(unittest.TestCase):
         for s in shows.presets():
             plan = shows.compile(s, PAL, shows.play_length(s, 120))
             for lane in ("team", "flash"):
-                g = gaps(plan[lane])
+                g = gaps(plan["lanes"][lane])
                 if g is not None:
                     self.assertGreaterEqual(g, shows.GAP - 1e-6, (s["id"], lane))
             if s["id"] == "classic":
                 continue
             prev = {}
-            for c in plan["team"]:   # an instant change only where nobody can see it: same look, or from dark
-                p = prev.get(c["part"])
+            for c in plan["lanes"]["team"]:   # an instant change only where nobody can see it: same look, or from dark
+                p = prev.get(str(c["part"]))
                 if p and c["tr"] == 0 and p["bri"] > 0.1:
                     self.assertEqual((c["rgb"], c["bri"]), (p["rgb"], p["bri"]), (s["id"], c))
-                prev[c["part"]] = c
+                prev[str(c["part"])] = c
 
     def test_flash_is_capped(self):
         show = {"length": 4, "lanes": {"team": [{"start": 0, "dur": 4, "fx": "flash", "rate": 0.1}]}}
-        cmds = shows.compile(show, PAL)["team"]
+        cmds = shows.compile(show, PAL)["lanes"]["team"]
         self.assertLessEqual(len(cmds), 4 / shows.MIN_RATE["flash"] * 2)
         self.assertEqual(shows.clean(show)["lanes"]["team"][0]["rate"], shows.MIN_RATE["flash"])
 
@@ -58,17 +58,58 @@ class TestShows(unittest.TestCase):
 
     def test_dance_trades_colours_between_neighbours(self):
         show = {"length": 2, "lanes": {"team": [{"start": 0, "dur": 2, "fx": "dance", "c1": "primary", "c2": "secondary", "rate": 0.8}]}}
-        cmds = shows.compile(show, PAL)["team"]
-        first = {c["part"]: c["rgb"] for c in cmds if c["t"] == 0}
-        second = {c["part"]: c["rgb"] for c in cmds if c["t"] == 0.8}
+        cmds = shows.compile(show, PAL)["lanes"]["team"]
+        first = {c["part"][0]: c["rgb"] for c in cmds if c["t"] == 0}
+        second = {c["part"][0]: c["rgb"] for c in cmds if c["t"] == 0.8}
         self.assertEqual(first, {0: (0, 34, 68), 1: (105, 190, 40)})
         self.assertEqual(second, {0: (105, 190, 40), 1: (0, 34, 68)})
+        self.assertEqual({tuple(c["part"]) for c in cmds}, {(0, 2), (1, 2)})
+
+    def test_chase_moves_from_light_to_light(self):
+        def heads(d, n=4):
+            show = {"length": 5, "lanes": {"team": [{"start": 0, "dur": 5, "fx": "chase", "rate": 1.2, "dir": d,
+                                                     "c1": "white", "c2": "primary", "b2": 0.2}]}}
+            cmds = shows.compile(show, PAL, sizes={"team": n})["lanes"]["team"]
+            self.assertGreaterEqual(gaps(cmds, n), shows.GAP - 1e-6, d)
+            return [c["part"][0] for c in cmds if c["rgb"] == shows.WHITE][:8]
+        self.assertEqual(heads("fwd"), [0, 1, 2, 3, 0, 1, 2, 3])
+        self.assertEqual(heads("back"), [3, 2, 1, 0, 3, 2, 1, 0])
+        self.assertEqual(heads("bounce"), [0, 1, 2, 3, 2, 1, 0, 1])
+        # each light it leaves settles to the colour behind it; a step is never quicker than GAP
+        show = {"length": 2, "lanes": {"team": [{"start": 0, "dur": 2, "fx": "chase", "rate": 0.6, "c2": "primary", "b2": 0.2}]}}
+        cmds = shows.compile(show, PAL, sizes={"team": 10})["lanes"]["team"]
+        self.assertEqual(sorted({c["t"] for c in cmds})[:3], [0.0, 0.3, 0.6])
+        self.assertTrue(all(c["bri"] == 0.2 for c in cmds if c["rgb"] == (0, 34, 68)))
+        # one light: it pulses
+        cmds = shows.compile(show, PAL, sizes={"team": 1})["lanes"]["team"]
+        self.assertTrue(all(c["part"] is None for c in cmds))
+        self.assertEqual([c["bri"] for c in cmds[:3]], [1.0, 0.2, 1.0])
+
+    def test_sparkle_visits_every_light_each_round(self):
+        show = {"length": 9, "lanes": {"team": [{"start": 1, "dur": 8, "fx": "sparkle", "rate": 0.4, "c1": "white"}]}}
+        cmds = shows.compile(show, PAL, sizes={"team": 6})["lanes"]["team"]
+        self.assertIsNone(cmds[0]["part"])   # everyone to the background first
+        heads = [c["part"][0] for c in cmds if c["rgb"] == shows.WHITE]
+        for k in range(0, 18, 6):
+            self.assertEqual(sorted(heads[k:k + 6]), list(range(6)))
+        self.assertTrue(all(a != b for a, b in zip(heads, heads[1:])))
+        self.assertEqual(heads, [c["part"][0] for c in shows.compile(show, PAL, sizes={"team": 6})["lanes"]["team"]
+                                 if c["rgb"] == shows.WHITE])   # the same every time
+        self.assertGreaterEqual(gaps(cmds, 6), shows.GAP - 1e-6)
+
+    def test_a_light_can_have_a_lane_of_its_own(self):
+        show = shows.clean({"lanes": {"team": [], "light.tree_top": [{"start": 0, "dur": 2, "fx": "glow"}],
+                                      "light.BAD": [{"start": 0}], "switch.goal": [], "sensor.x": []}})
+        self.assertEqual(list(show["lanes"]), ["team", "flash", "light.tree_top", "switch.goal"])
+        team = shows.BUILTIN_ROLES[0]
+        self.assertEqual(shows.lane_for(show, "light.tree_top", team), "light.tree_top")
+        self.assertEqual(shows.lane_for(show, "light.sofa", team), "team")
 
     def test_a_later_clip_cuts_the_one_before(self):
         show = {"length": 6, "lanes": {"team": [
             {"start": 0, "dur": 5, "fx": "breathe", "rate": 2},
             {"start": 2.1, "dur": 2, "fx": "glow", "c1": "white"}]}}
-        cmds = shows.compile(show, PAL)["team"]
+        cmds = shows.compile(show, PAL)["lanes"]["team"]
         self.assertEqual([c["t"] for c in cmds], [0, 1.0, 2.1])
         self.assertEqual(cmds[-1]["rgb"], shows.WHITE)
 
@@ -76,10 +117,46 @@ class TestShows(unittest.TestCase):
         v = shows.find({}, "victory")
         plan = shows.compile(v, PAL, shows.play_length(v, 120))
         self.assertEqual(plan["length"], 120)
-        self.assertGreater(max(c["t"] for c in plan["team"]), 100)
-        self.assertLess(max(c["t"] for c in plan["flash"]), v["length"])   # the room lights join in once
+        self.assertGreater(max(c["t"] for c in plan["lanes"]["team"]), 100)
+        self.assertLess(max(c["t"] for c in plan["lanes"]["flash"]), v["length"])   # the room lights join in once
         nod = shows.find({}, "nod")
         self.assertEqual(shows.play_length(nod, 120), nod["length"])
+
+    def test_your_roles_and_their_lanes(self):
+        tree = {"id": "r_tree01", "name": "Tree", "game": "team"}
+        accent = {"id": "r_accent", "name": "  Accent   lights ", "game": "asis"}
+        rs = shows.clean_roles([tree, accent, {"id": "team", "name": "Sneaky"}, {"id": "bad id!", "game": "x"}, "junk"])
+        self.assertEqual([r["id"] for r in rs[:2]], ["r_tree01", "r_accent"])
+        self.assertEqual(rs[1]["name"], "Accent lights")
+        self.assertTrue(all(shows.ROLE_ID.fullmatch(r["id"]) for r in rs[2:]))   # no taking a built-in id: a new one
+        self.assertEqual(rs[3]["game"], "team")
+        self.assertEqual(len(shows.clean_roles([{"name": str(i)} for i in range(20)])), shows.MAX_ROLES)
+        show = shows.clean({"length": 4, "loop": True, "lanes": {"team": [{"start": 0, "dur": 2, "fx": "glow"}],
+                                                               "r_accent": [{"start": 0, "dur": 1, "fx": "glow"}]}})
+        self.assertEqual(shows.lane_of(show, tree), "team")         # no lane of its own: follows team colours
+        self.assertEqual(shows.lane_of(show, accent), "r_accent")   # its own
+        self.assertEqual(shows.lane_of(show, {"id": "r_zzzz", "game": "asis"}), "flash")
+        self.assertEqual(shows.team_lanes(show, shows.BUILTIN_ROLES + (tree, accent)), {"team"})
+        plan = shows.compile(show, PAL, 12, loop=shows.team_lanes(show, [tree, accent]))
+        self.assertEqual((plan["ends"]["team"], plan["ends"]["r_accent"]), (12, 1))   # team repeats; accents once
+        self.assertEqual(max(c["t"] for c in plan["lanes"]["r_accent"]), 0)
+
+    def test_save_roles_moves_lights_out_of_a_deleted_role(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Config(Path(tmp) / "config.json")
+            cfg.data["devices"] = [{"id": "h", "type": "homeassistant", "lights": {
+                "light.a": "r_tree01", "light.b": "r_accent", "light.c": "team"}}]
+            cfg.data["shows"] = [{"id": "my_1", "name": "Mine", "length": 2, "lanes": {"team": [], "flash": [],
+                                                                                    "r_tree01": [], "r_accent": []}}]
+            rs = shows.save_roles(cfg, [{"id": "r_tree01", "name": "Tree", "game": "team"},
+                                        {"id": "r_accent", "name": "Accents", "game": "asis"}])
+            self.assertEqual([r["id"] for r in rs], ["team", "flash", "r_tree01", "r_accent"])
+            self.assertEqual([r["builtin"] for r in rs], [True, True, False, False])
+            shows.save_roles(cfg, [{"id": "r_tree01", "name": "The tree", "game": "team"}])   # Accents deleted
+            saved = Config(Path(tmp) / "config.json")
+            self.assertEqual(saved["roles"], [{"id": "r_tree01", "name": "The tree", "game": "team"}])
+            self.assertEqual(saved["devices"][0]["lights"], {"light.a": "r_tree01", "light.b": "flash", "light.c": "team"})
+            self.assertEqual(sorted(saved["shows"][0]["lanes"]), ["flash", "r_tree01", "team"])   # (saved with sorted keys)
 
     def test_moments_and_defaults(self):
         nfl, nhl, mlb = LEAGUES["nfl"], LEAGUES["nhl"], LEAGUES["mlb"]
@@ -173,18 +250,30 @@ class TestBrowserCopy(unittest.TestCase):
         cases = list(shows.presets()) + [{"id": "edge", "length": 5, "lanes": {"team": [
             {"start": 0, "dur": 0.2, "fx": "glow"}, {"start": 0.4, "dur": 1, "fx": "flash", "rate": 0.1},
             {"start": 1.3, "dur": 9, "fx": "dance", "rate": 3}, {"start": 4.9, "dur": 2, "fx": "fade", "c1": "#ff8000", "ease": 3}],
-            "flash": [{"start": 1, "dur": 2, "fx": "breathe", "c1": "white", "rate": 1.6}]}}]
+            "flash": [{"start": 1, "dur": 2, "fx": "breathe", "c1": "white", "rate": 1.6}]}},
+            {"id": "roles", "length": 4, "loop": True, "lanes": {"team": [{"start": 0, "dur": 3, "fx": "breathe"}], "flash": [],
+             "r_tree01": [{"start": 0, "dur": 4, "fx": "dance", "c1": "#ff0000", "rate": 1}],
+             "r_accent": [{"start": 0.5, "dur": 2, "fx": "glow", "c1": "white"}], "bogus": [{"start": 0, "dur": 1}]}},
+            {"id": "motion", "length": 9, "lanes": {"team": [{"start": 0, "dur": 3, "fx": "chase", "rate": 1.2, "c1": "white", "b2": 0.2},
+             {"start": 3, "dur": 3, "fx": "chase", "dir": "bounce", "rate": 0.6},
+             {"start": 6.2, "dur": 2.8, "fx": "sparkle", "rate": 0.5, "c2": "#101010", "b2": 0.1}],
+             "flash": [{"start": 0.5, "dur": 4, "fx": "chase", "dir": "back", "rate": 2}],
+             "light.tree_top": [{"start": 1, "dur": 3, "fx": "sparkle", "rate": 0.4}, {"start": 4, "dur": 2, "fx": "chase", "rate": 0.6}],
+             "light.Bad": [{"start": 0, "dur": 1}], "switch.goal_lamp": []}}]
         sample = Config(Path(tempfile.mkdtemp()) / "config.json")
         sample.data["map"] = json.loads((here / "map_sample.json").read_text())
         rank = lightmap.order(sample)
         self.assertEqual(sorted(rank, key=rank.get), js.pop("__map_order__"))   # the same order lights play in
         norm = lambda cmds: [dict(c, rgb=list(c["rgb"]) if c["rgb"] else None) for c in cmds]
         for s in cases:
-            py = shows.compile(s, PAL, 40 if s.get("loop") else None)
+            py = shows.compile(s, PAL, 40 if s.get("loop") else None, loop={"team", "r_tree01"},
+                               sizes={"team": 5, "flash": 3, "r_tree01": 4, "light.tree_top": 1})
             want = js[s["id"]]
-            self.assertEqual(norm(py["team"]), want["team"], s["id"])
-            self.assertEqual(norm(py["flash"]), want["flash"], s["id"])
-            for k in ("length", "team_end", "flash_end", "end"):
+            self.assertEqual(list(py["lanes"]), list(want["lanes"]), s["id"])   # the same lanes kept
+            for lane, cmds in py["lanes"].items():
+                self.assertEqual(norm(cmds), want["lanes"][lane], (s["id"], lane))
+            self.assertEqual(py["ends"], want["ends"], s["id"])
+            for k in ("length", "end"):
                 self.assertEqual(py[k], want[k], (s["id"], k))
 
 

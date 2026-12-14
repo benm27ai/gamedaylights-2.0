@@ -73,11 +73,15 @@ const ENTITIES = [
   L('switch.garage_fan', 'Garage fan', null, 'onoff', 'tplink', 'TP-Link', [], false, null, 0),
   L('light.guest_lamp', 'Guest lamp', 'office', 'color', 'hue', 'Signify', [], false, null, 0, {available: false}),
 ];
+// two roles of the house's own: the TV backlights (team colours, with their own lane in "Who Dey roar") and
+// accent lights (left as they are)
+const MY_ROLES = [{id: 'r_tvglow', name: 'TV backlights', game: 'team'}, {id: 'r_accent', name: 'Accents', game: 'asis'}];
+const BUILT = [{id: 'team', name: 'Team colours', game: 'team', builtin: true}, {id: 'flash', name: 'Flash on scores', game: 'asis', builtin: true}];
 const ROLES = {
-  'light.family_room_tv_backlight': 'team', 'light.family_room_corner_left': 'team', 'light.family_room_corner_right': 'team',
-  'light.family_room_cove': 'team', 'light.bar_shelves': 'team', 'light.living_room_tv_lightstrip': 'team',
-  'light.living_room_shelf': 'team', 'light.family_room_twinkly': 'team', 'light.bar_neon': 'flash',
-  'switch.bar_goal_light': 'flash', 'light.kitchen_under_cabinet': 'flash', 'light.living_room_floor_lamp': 'flash',
+  'light.family_room_tv_backlight': 'r_tvglow', 'light.family_room_corner_left': 'team', 'light.family_room_corner_right': 'team',
+  'light.family_room_cove': 'team', 'light.bar_shelves': 'team', 'light.living_room_tv_lightstrip': 'r_tvglow',
+  'light.living_room_shelf': 'team', 'light.family_room_twinkly': 'team', 'light.bar_neon': 'r_accent',
+  'switch.bar_goal_light': 'flash', 'light.kitchen_under_cabinet': 'r_accent', 'light.living_room_floor_lamp': 'flash',
   'light.bar_pendants': 'flash', 'light.entry_sconces': 'flash',
   'light.primary_bedroom_lamp_left': 'team', 'light.primary_bedroom_lamp_right': 'team', 'light.kids_room_stars': 'flash',
 };
@@ -106,6 +110,9 @@ const VACATION = [
 export function createMock() {
   const t0 = Date.now() / 1000;
   const roles = {...ROLES};
+  let myRoles = MY_ROLES.map((r) => ({...r}));
+  const allRoles = () => [...BUILT, ...myRoles.map((r) => ({...r, builtin: false}))];
+  const gameOf = (rid) => allRoles().find((r) => r.id === rid)?.game;
   const cfg = {
     setup_done: true, teams: ['nfl:CIN', 'nhl:DET', 'eng.1:ARS'], celebrate_opp: true, flags: true, theme: 'x_aurora',
     viz: 'glow', viz_album: true, pregame_minutes: 60, after_win_hours: 2, delay_preset: 'livetv', shuffle_minutes: 5,
@@ -154,7 +161,18 @@ export function createMock() {
     team: [{start: 0, dur: 1.2, fx: 'dark', ease: 0.6}, {start: 1.2, dur: 1.4, fx: 'glow', c1: 'primary', b1: 1, ease: 0.4},
       {start: 2.6, dur: 6, fx: 'dance', c1: 'primary', c2: 'secondary', b1: 1, rate: 1.4},
       {start: 8.6, dur: 3.4, fx: 'breathe', c1: 'primary', c2: 'primary', b1: 1, b2: 0.45, rate: 2.2}],
-    flash: [{start: 1.2, dur: 4, fx: 'flash', c1: 'primary', c2: 'primary', b1: 1, b2: 0.3, rate: 1}]}});
+    flash: [{start: 1.2, dur: 4, fx: 'flash', c1: 'primary', c2: 'primary', b1: 1, b2: 0.3, rate: 1}],
+    r_tvglow: [{start: 0, dur: 1.2, fx: 'glow', c1: 'primary', b1: 0.35, ease: 0.6}, {start: 1.2, dur: 7.4, fx: 'breathe', c1: 'secondary', c2: 'primary', b1: 1, b2: 0.55, rate: 2.6},
+      {start: 8.6, dur: 3.4, fx: 'glow', c1: 'primary', b1: 1, ease: 1.2}],
+    // the bar shelves have a part of their own: they hold dim, then flash white while the room dances
+    'light.bar_shelves': [{start: 0, dur: 2.6, fx: 'glow', c1: 'primary', b1: 0.3, ease: 0.6}, {start: 2.6, dur: 3, fx: 'flash', c1: 'white', c2: 'primary', b1: 1, b2: 0.2, rate: 1},
+      {start: 5.6, dur: 6.4, fx: 'glow', c1: 'secondary', b1: 1, ease: 1}]}});
+  // a lap of the house: a white light runs through every team light in map order, then back and forth in the second colour
+  mine.push({id: 'my_lap', name: 'Lap of the house', about: '', length: 10, end: 'team', loop: false, lanes: {
+    team: [{start: 0, dur: 4.4, fx: 'chase', c1: 'white', c2: 'primary', b1: 1, b2: 0.2, rate: 2.2},
+      {start: 4.4, dur: 3.6, fx: 'chase', c1: 'secondary', c2: 'primary', b1: 1, b2: 0.3, rate: 1.8, dir: 'bounce'},
+      {start: 8, dur: 2, fx: 'glow', c1: 'secondary', b1: 1, ease: 1}],
+    flash: [{start: 0, dur: 6, fx: 'sparkle', c1: 'white', c2: 'primary', b1: 1, b2: 0.4, rate: 0.6}]}});
   const M = (key, label, group, def, league, kind) => ({key, label, group, default: def, try: {league, kind}});
   const MOMENTS = [
     M('football:kickoff', 'Kickoff', 'Football', 'sunrise', 'nfl', 'kickoff'), M('football:td', 'Touchdown', 'Football', 'swell', 'nfl', 'td'),
@@ -172,7 +190,8 @@ export function createMock() {
     palettes: [{key: 'nfl:CIN', name: 'Cincinnati Bengals', primary: '#ff5014', secondary: '#ffffff'},
       {key: 'nhl:DET', name: 'Detroit Red Wings', primary: '#ff1430', secondary: '#ffffff'},
       {key: 'eng.1:ARS', name: 'Arsenal', primary: '#ff0107', secondary: '#ffffff'}],
-    lights: {team: Object.keys(roles).filter((k) => roles[k] === 'team'), flash: Object.keys(roles).filter((k) => roles[k] === 'flash')},
+    roles: allRoles(),
+    lights: Object.fromEntries(allRoles().map((r) => [r.id, Object.keys(roles).filter((k) => roles[k] === r.id)])),
     pixels: [{id: 'tw1', name: 'Tree'}], map: lightMap, ha: 'ha1',
   });
 
@@ -199,7 +218,7 @@ export function createMock() {
       clock: `${Math.floor(Math.max(0, clock - (now - t0)) / 60)}:${String(Math.floor(Math.max(0, clock - (now - t0)) % 60)).padStart(2, '0')} - 3rd`};
     const picked = Object.keys(roles).length;
     return {
-      version: '2.0.0-alpha.4', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
+      version: '2.0.0b5', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
       feed_lag: 7, last_score: `+7 (${us}-${them})`, ago: Math.round(now - lastScoreAt), hist: hist().map(([a, c, p]) => [a, c, p]),
       muted: false, skipped: null, paused_until: pausedUntil,
       rules: (() => { const n = ruleNow(); return {hold: n.hold, vacation: n.vacation ? 'Vacation mode' : null, quiet: n.quiet_rooms.map((a) => AREAS.find((x) => x.id === a)?.name || a),
@@ -211,7 +230,8 @@ export function createMock() {
       devices: [{id: 'ha1', type: 'homeassistant', kind: 'scene', name: 'Home Assistant', ok: true, error: null, active: true, team_lights: 8, flash_lights: 6},
         {id: 'tw1', type: 'twinkly', kind: 'pixels', name: 'Tree', ok: true, error: null, active: true, leds: 250}],
       ha: {in_addon: true, id: 'ha1', connected: true, ok: true, error: null, host: 'supervisor', picked,
-        team: Object.values(roles).filter((r) => r === 'team').length, flash: Object.values(roles).filter((r) => r === 'flash').length},
+        team: Object.values(roles).filter((r) => gameOf(r) === 'team').length, flash: Object.values(roles).filter((r) => gameOf(r) !== 'team').length,
+        roles: allRoles().map((r) => ({...r, n: Object.values(roles).filter((x) => x === r.id).length}))},
       has_pixels: true, dancing: false, airplay: false, timing: {}, viz: cfg.viz, viz_album: true, now_playing: null,
       visualizers: {glow: 'Glow', bars: 'Equalizer', rings: 'Rings', sparkle: 'Sparkle', wave: 'Wave', fire: 'Fire', strobe: 'Party strobe', spectrum: 'Spectrum'},
       teams: cfg.teams,
@@ -228,6 +248,15 @@ export function createMock() {
     play: (b) => { playing = ({td: 'Touchdown', fg: 'Field goal', kickoff: 'Kickoff', opp_td: 'Their touchdown', win: 'Win'})[b.kind] || b.kind; playingUntil = Date.now() / 1000 + 8; if (b.kind === 'td') { us += 7; lastScoreAt = Date.now() / 1000; } return {}; },
     stop: () => { playing = null; return {}; },
     'devices/update': (b) => { const d = cfg.devices.find((x) => x.id === b.id); if (d && b.lights) { for (const k of Object.keys(roles)) delete roles[k]; Object.assign(roles, b.lights); } if (d) Object.assign(d, b); return {device: d}; },
+    roles: (b) => {   // your roles: lights in one that's gone go to the built-in role of its kind
+      const next = (b.roles || []).slice(0, 8).map((r) => ({id: /^r_[a-z0-9]{4,12}$/.test(r.id || '') ? r.id : 'r_' + Math.random().toString(36).slice(2, 8),
+        name: String(r.name || '').trim().slice(0, 30) || 'New role', game: r.game === 'asis' ? 'asis' : 'team'}));
+      const gone = Object.fromEntries(myRoles.filter((r) => !next.some((x) => x.id === r.id)).map((r) => [r.id, r.game === 'team' ? 'team' : 'flash']));
+      for (const [k, v] of Object.entries(roles)) if (gone[v]) roles[k] = gone[v];
+      for (const sh of mine) for (const id of Object.keys(gone)) delete sh.lanes[id];
+      myRoles = next;
+      return {roles: allRoles(), lights: {...roles}};
+    },
     teams: (b) => { cfg.teams = b.teams; return {}; },
     team: (b) => { cfg.team_settings[b.key] = {...(cfg.team_settings[b.key] || {}), ...b}; delete cfg.team_settings[b.key].key; return {team: {mode: 'all', devices: null, watch: null, win: 'full', ...cfg.team_settings[b.key]}}; },
     settings: (b) => { Object.assign(cfg, b); if (b.delay_preset) cfg.delay.default = cfg.presets[b.delay_preset].delay; return {}; },
@@ -265,7 +294,7 @@ export function createMock() {
     if (p === 'ha/entities') return {bed: SENSORS, vacation: VACATION};
     if (p === 'config') return JSON.parse(JSON.stringify(cfg));
     if (p === 'teams') return {teams: (TEAMS[params.get('league')] || []).map((t) => ({...t, on: cfg.teams.includes(t.key)}))};
-    if (p === 'ha/catalog') return {entities: ENTITIES.map((e) => ({...live(e), role: roles[e.id] || null})), floors: FLOORS, areas: AREAS, labels: LABELS, rich: true, device: 'ha1', options: {}, map: JSON.parse(JSON.stringify(lightMap))};
+    if (p === 'ha/catalog') return {entities: ENTITIES.map((e) => ({...live(e), role: roles[e.id] || null})), floors: FLOORS, areas: AREAS, labels: LABELS, rich: true, device: 'ha1', options: {}, map: JSON.parse(JSON.stringify(lightMap)), roles: allRoles()};
     if (p === 'ha/states') return {states: Object.fromEntries(ENTITIES.map((e) => { const x = live(e); return [e.id, {on: x.on, rgb: x.rgb, bri: x.bri, available: x.available}]; }))};
     if (p === 'sounds') return {builtin: {horn: 'Goal horn', horn_crowd: 'Goal horn + crowd', airhorn: 'Air horn', crowd: 'Crowd cheer', charge: 'Charge! bugle', fanfare: 'Victory fanfare', whistle: 'Referee whistle', drums: 'Stadium drums', sad: 'Sad trombone'},
       custom: ['who-dey-chant.mp3'],

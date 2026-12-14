@@ -11,7 +11,6 @@ import {store} from '../store.js';
 import * as S from '../shows.js';
 import {createPlan, autoLayout, rank, arrange, W, H} from '../floorplan.js';
 
-const ROLE = {team: 'Team colours', flash: 'Flash on scores'};
 
 /** List / Map switch for the Lights page head. */
 export function viewSwitch(active) {
@@ -36,27 +35,33 @@ export function planData(cat, extraIds = []) {
 }
 
 /**
- * How a celebration looks on the map, light by light, the way the lights will do it: team lights in map
- * order (team look: every other light), only the lights that join in dance, flash lights only if they're on.
- * {show, pal (palFrom), map, team, flash, out (Set), entity(id), total?} -> {length, at(t) -> stateOf, rest -> stateOf}
+ * How a celebration looks on the map, light by light, the way the lights will do it (drivers/homeassistant.py):
+ * each role's lights play its lane (its own, or the built-in one it follows), roles on the same lane together;
+ * team-colour lights start and end in the team look (every other light, in map order, across all of them),
+ * lights left as they are join in only if they're on; only the lights that join in take turns in a dance.
+ * {show, pal (palFrom), map, roles, lights: {role id: [ids]}, out (Set), entity(id), total?}
+ *   -> {length, at(t) -> stateOf, rest -> stateOf}
  */
-export function painter({show, pal, map, team, flash, out = new Set(), entity = () => null, total}) {
+export function painter({show, pal, map, roles = S.BUILTIN_ROLES, lights = {}, out = new Set(), entity = () => null, total}) {
   const clean = S.clean(show);
   const length = total ?? Math.min(30, clean.length * (clean.loop ? 2 : 1));
-  const p = S.compile(clean, pal, length);
   const r = rank(map);
-  const teamIds = arrange(team.filter((i) => (entity(i)?.kind ?? 'color') === 'color'), r), flashIds = arrange(flash, r);
-  const flashSet = new Set(flashIds);
-  const homeOf = new Map(teamIds.map((id, i) => [id, {rgb: i % 2 ? pal.secondary : pal.primary, bri: 1}]));
   const now = (id) => (entity(id) ? liveState(entity(id)) : S.ROOM_LIGHT);
-  const partOf = new Map([...teamIds.filter((i) => !out.has(i)).map((id, j) => [id, j % 2]),
-    ...flashIds.filter((i) => !out.has(i) && now(i)).map((id, j) => [id, j % 2])]);
+  // which lights play which lane (a light's own, else its role's), in map order
+  const all = S.groupLights(clean, roles, lights, (id) => entity(id)?.kind ?? 'color').map((g) => ({...g, ids: arrange(g.ids, r)}));
+  const teamIds = arrange(all.filter((g) => g.game === 'team').flatMap((g) => g.ids), r);
+  const homeOf = new Map(teamIds.map((id, i) => [id, {rgb: i % 2 ? pal.secondary : pal.primary, bri: 1}]));
+  // the ones that join in: not sitting this moment out, and (lights left as they are) only if they're on
+  const groups = all.map((g) => ({...g, ids: g.ids.filter((i) => !out.has(i) && (g.game === 'team' || now(i)))})).filter((g) => g.ids.length);
+  const p = S.compileFor(clean, pal, groups, length);
+  const play = new Map();   // id -> {lane, game, i}
+  for (const g of groups) g.ids.forEach((id, i) => play.set(id, {lane: g.lane, game: g.game, i}));
   const rest = (id) => (homeOf.has(id) ? homeOf.get(id) : now(id));
   const at = (t) => (id) => {
-    if (out.has(id) || !partOf.has(id)) return rest(id);
-    if (homeOf.has(id)) return S.lightAt(p, t, 'team', homeOf.get(id), partOf.get(id));
-    if (!flashSet.has(id)) return rest(id);
-    const was = now(id), st = S.lightAt(p, t, 'flash', was, partOf.get(id));
+    const x = play.get(id);
+    if (!x) return rest(id);
+    if (x.game === 'team') return S.lightAt(p, t, x.lane, homeOf.get(id), x.i, 'team');
+    const was = now(id), st = S.lightAt(p, t, x.lane, was, x.i, 'asis');
     const k = entity(id)?.kind;
     if (k === 'white') return {rgb: was.rgb, bri: st.bri};
     if (k === 'onoff') return st.bri > 0.02 ? was : null;
@@ -186,7 +191,7 @@ export function render(root) {
     const e = sel && byId(sel);
     const card = e ? h('section', {class: 'panel lm-sel'},
       h('div', {class: 'lm-sel-head'}, swatch(e), h('div', {class: 'lm-sel-name'}, h('b', {class: 'ellipsis'}, e.name),
-        h('span', {class: 'hint'}, `${areaName(e.area)} · ${ROLE[e.role] || 'Not picked'}`)),
+        h('span', {class: 'hint'}, `${areaName(e.area)} · ${(cat.roles || S.BUILTIN_ROLES).find((x) => x.id === e.role)?.name || (e.role ? 'Team colours' : 'Not picked')}`)),
       h('button', {class: 'btn btn-ghost btn-icon btn-sm', 'aria-label': 'Close', onClick: () => { sel = null; refreshPlan(); drawSide(); }}, icon('x', 16))),
       h('div', {class: 'lm-sel-actions'},
         h('button', {class: 'btn btn-sm', onClick: () => act('identify', {id: cat.device, light: e.id})}, icon('identify', 15), 'Blink it'),
@@ -298,7 +303,7 @@ export function render(root) {
     const show = cel.shows.find((x) => x.id === m.show) || cel.shows.find((x) => x.id === m.default);
     if (!show) return;
     const pt = painter({show, pal: S.palFrom(cel.palettes[0] || {primary: '#2f6bff', secondary: '#f2b33d'}), map,
-      team: cel.lights.team, flash: cel.lights.flash, out: new Set(m.left_out || []), entity: byId});
+      roles: cel.roles, lights: cel.lights, out: new Set(m.left_out || []), entity: byId});
     preview = {t0: performance.now(), length: pt.length, raf: 0};
     refreshPlan();
     const tick = () => {
