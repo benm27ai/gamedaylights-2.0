@@ -23,8 +23,9 @@ stay in team colours. Between games, pick an ambient theme, or let the lights da
   on-off and what's on now; pick a whole room at once; see each light's colour live; blink one to find it.
   Groups are hidden by default so no bulb is driven twice. Switches can join in: a plug with a goal lamp
   on it flashes on scores.
-- **Two roles for a light:** **team colours** (the whole game, and the full celebration on every score)
-  or **flash on scores** (left as it is, and joins in when your team scores if it's on).
+- **Light roles:** **team colours** (the whole game, and the full celebration on every score), **flash
+  on scores** (left as it is, and joins in when your team scores if it's on), or roles of your own, like
+  Tree or TV strip, each with its own lane in a celebration.
 - **A map of your house:** rooms from Home Assistant, each light where it really is. It shows what your
   lights are doing now, plays celebrations so you can watch them without the real lights, and sets the
   order lights play in: a dance moves from one light to its neighbour.
@@ -37,7 +38,7 @@ stay in team colours. Between games, pick an ambient theme, or let the lights da
 - **Smooth celebrations, and a timeline to make your own:** every change fades on the bulb itself and
   nothing flashes faster than about once a second. Pick a celebration for each moment (touchdown, goal,
   kickoff, win ...), or open one in the timeline editor: drag blocks (glow, breathe, dance, fade, flash,
-  dark) on a lane per light role, preview it on your own lights in the page, then play it for real.
+  dark) on a lane for each light role, yours included, preview it on your own lights in the page, then play it for real.
 - **Leagues:** NFL, college football, NHL, NBA, WNBA, MLB, and soccer from the Premier League and MLS to
   the World Cup, with the cups and international competitions in between.
 - **Each sport celebrates its own way:** touchdowns and field goals; the goal lamp; lead changes, runs and
@@ -136,8 +137,7 @@ celebrations timeline follows Limelight's.
 
 ## What's next
 
-From [SPEC.md](SPEC.md), in order: your own light roles with a lane each on the timeline, sounds on the
-timeline, and a kitchen-tablet card for Home Assistant.
+From [SPEC.md](SPEC.md), in order: sounds on the timeline, and a kitchen-tablet card for Home Assistant.
 
 ## Disclaimer
 

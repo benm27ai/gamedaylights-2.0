@@ -1,15 +1,16 @@
 // Lights: pick Home Assistant lights for game day. Search, filter (floor, room, label, kind, brand, on/off),
 // bulk-select a room, see each light's colour live, blink one to find it, and give each pick a role.
-// Picks save as you go (the Home Assistant device's "lights" map: entity -> "team" | "flash").
+// Picks save as you go (the Home Assistant device's "lights" map: entity -> role id). The roles are the built-in
+// two ("team", "flash") and your own ("r_..."), which the Roles sheet adds, renames and deletes.
 
 import {h, icon, mount, plural, debounce} from '../dom.js';
 import {api, act, toast} from '../api.js';
 import {check, swatch, empty, seg, sheet, notice} from '../components.js';
 import {store, refreshStatus} from '../store.js';
 import * as lightMap from './lightmap.js';
+import * as S from '../shows.js';
 
 const KINDS = {color: ['Colour', 'palette'], white: ['White', 'sun'], onoff: ['On/off', 'power']};
-const ROLES = {team: 'Team colours', flash: 'Flash on scores'};
 const BRANDS = {hue: 'Philips Hue', govee_light_local: 'Govee', govee: 'Govee', twinkly: 'Twinkly', zha: 'Zigbee (ZHA)',
   mqtt: 'MQTT', zwave_js: 'Z-Wave', matter: 'Matter', lifx: 'LIFX', wled: 'WLED', nanoleaf: 'Nanoleaf', tplink: 'TP-Link',
   esphome: 'ESPHome', group: 'Group', switch_as_x: 'Switch as light', homekit_controller: 'HomeKit', tuya: 'Tuya',
@@ -17,11 +18,33 @@ const BRANDS = {hue: 'Philips Hue', govee_light_local: 'Govee', govee: 'Govee', 
   wiz: 'WiZ', switchbot: 'SwitchBot', elgato: 'Elgato', kasa: 'Kasa', insteon: 'Insteon', hassio: 'Add-on'};
 export const brandName = (i) => BRANDS[i] || (i ? i.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : 'Other');
 const defaultRole = (e) => (e.kind === 'color' ? 'team' : 'flash');
+/** Whether a light can take a role: team colours need a colour light; anything can be left as it is. */
+const fits = (r, e) => r.game !== 'team' || e.kind === 'color';
+const HINTS = {
+  team: 'Team colours through the game, and the full show on every score.',
+  flash: 'Left as they are, with a quick flash when your team scores (if they’re on).',
+};
+/** What a role does, in a line. */
+export function roleHint(r) {
+  if (HINTS[r.id]) return HINTS[r.id];
+  return r.game === 'team'
+    ? 'Team colours through the game. Celebrations play the Team colours lane on these unless you give them a lane of their own.'
+    : 'Left as they are. Celebrations play the Flash lane on these unless you give them a lane of their own.';
+}
+/** A small mark for a role: the team's two colours, or a bolt for lights left as they are. */
+export const roleMark = (r) => (r.game === 'team' ? h('span', {class: 'role-dot', 'aria-hidden': 'true'}) : icon('zap', 12));
+function newRoleId(taken) {
+  for (;;) {
+    const id = 'r_' + Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => (b % 36).toString(36)).join('');
+    if (!taken.has(id)) return id;
+  }
+}
 
 export function render(root, {embedded, params} = {}) {
   if (!embedded && params?.[0] === 'map') return lightMap.render(root);
   let cat = null, error = null, loading = true;
-  let roles = {};                 // entity -> role (what's saved, plus unsaved edits)
+  let roles = {};                 // entity -> role id (what's saved, plus unsaved edits)
+  let allRoles = S.BUILTIN_ROLES; // the built-in two, then yours
   let saving = 'saved';           // 'saved' | 'saving' | 'error'
   const f = {q: '', floor: '', area: '', label: '', brand: '', kinds: new Set(), on: false, picked: false};
   let opts = {groups: false, switches: false};
@@ -41,6 +64,7 @@ export function render(root, {embedded, params} = {}) {
     try {
       cat = await api('ha/catalog');
       roles = Object.fromEntries(cat.entities.filter((e) => e.role).map((e) => [e.id, e.role]));
+      allRoles = cat.roles || S.BUILTIN_ROLES;
       opts = {groups: false, switches: Object.keys(roles).some((i) => i.startsWith('switch.')), ...cat.options};
     } catch (e) {
       error = e.message;
@@ -74,6 +98,12 @@ export function render(root, {embedded, params} = {}) {
   }
 
   const byId = (i) => cat.entities.find((e) => e.id === i);
+  const roleById = (id) => allRoles.find((r) => r.id === id);
+  /** The role a picked light plays: its own if it fits, else the built-in one for its kind. */
+  const playing = (e) => {
+    const r = roleById(roles[e.id]);
+    return r && fits(r, e) ? r : roleById(defaultRole(e));
+  };
   const areaName = (id) => cat.areas.find((a) => a.id === id)?.name || 'No room';
   const floorOf = (areaId) => cat.areas.find((a) => a.id === areaId)?.floor || null;
 
@@ -109,7 +139,7 @@ export function render(root, {embedded, params} = {}) {
       h('div', {class: 'titles'},
         h('div', {class: 'eyebrow'}, 'From Home Assistant'),
         h('h1', {class: 'h1'}, 'Lights'),
-        h('p', {class: 'prose small'}, cat ? `Pick the lights that join in on game day. ${plural(n, 'light')} in ${plural(cat.areas.length, 'room')}; team colours go on colour lights, and anything can flash on scores.`
+        h('p', {class: 'prose small'}, cat ? `Pick the lights that join in on game day, and give each a role. ${plural(n, 'light')} in ${plural(cat.areas.length, 'room')}.`
           : 'Pick the lights that join in on game day.')),
       h('div', {class: 'actions'}, lightMap.viewSwitch('list'),
         h('button', {class: 'btn btn-ghost btn-sm', onClick: load, disabled: loading, title: 'Reload from Home Assistant'}, icon('refresh', 15), 'Reload')));
@@ -231,16 +261,107 @@ export function render(root, {embedded, params} = {}) {
       h('div', {class: 'lt-tags'},
         h('span', {class: 'badge outline', title: kindLabel + ' light'}, icon(kindIcon, 12), kindLabel),
         e.labels.map((l) => h('span', {class: 'badge'}, cat.labels.find((x) => x.id === l)?.name || l))),
-      h('div', {class: 'lt-role'}, role
-        ? (e.kind === 'color'
-          ? seg([['team', 'Team colours'], ['flash', 'Flash']], role, (v) => setRole([e.id], v), 'seg-sm')
-          : h('span', {class: 'badge accent'}, icon('zap', 12), 'Flash on scores'))
-        : null),
+      h('div', {class: 'lt-role'}, role ? rolePick(e) : null),
       h('button', {class: 'btn btn-ghost btn-icon btn-sm', title: `Blink ${e.name} to find it`, 'aria-label': `Identify ${e.name}`, disabled: na,
         onClick: async (ev) => {
           const b = ev.currentTarget; b.classList.add('blinking'); setTimeout(() => b.classList.remove('blinking'), 1200);
           await act('identify', {id: cat.device, light: e.id});
         }}, icon('identify', 16)));
+  }
+
+  /** The role menu on a picked light: the roles it can take, and a way to make a new one. */
+  function rolePick(e) {
+    const cur = playing(e);
+    const mine = allRoles.filter((r) => !r.builtin).length;
+    const sel = h('select', {'aria-label': `Role for ${e.name}`, value: cur.id, onChange: (ev) => {
+      const v = ev.target.value;
+      if (v !== '+new') return setRole([e.id], v);
+      ev.target.value = cur.id;
+      editRoles({assign: e});
+    }},
+    allRoles.filter((r) => fits(r, e)).map((r) => h('option', {value: r.id}, r.name)),
+    mine < S.MAX_ROLES ? h('option', {value: '+new'}, 'New role…') : null);
+    return h('label', {class: ['role-pick', cur.game], title: roleHint(cur)}, roleMark(cur), sel, icon('chevDown', 14));
+  }
+
+  /**
+   * The Roles sheet: add, rename, change and delete your own roles. assign: a light to put in the role it adds.
+   * Lights in a role you delete go back to the built-in role of the same kind.
+   */
+  function editRoles({assign = null} = {}) {
+    let draft = allRoles.filter((r) => !r.builtin).map((r) => ({...r}));
+    const taken = () => new Set([...allRoles, ...draft].map((r) => r.id));
+    const fresh = () => ({id: newRoleId(taken()), name: '', game: assign && assign.kind !== 'color' ? 'asis' : 'team', isNew: true});
+    let added = assign ? fresh() : null;
+    if (added) draft.push(added);
+    const count = (id) => Object.values(roles).filter((x) => x === id).length;
+    const listEl = h('div', {class: 'roles-list'});
+    const drawRoles = (focusLast) => {
+      mount(listEl,
+        S.BUILTIN_ROLES.map((r) => h('div', {class: 'role-row builtin'},
+          h('span', {class: ['role-icon', r.game]}, roleMark(r)),
+          h('div', {class: 'role-main'}, h('b', null, r.name), h('span', {class: 'hint'}, roleHint(r))),
+          h('span', {class: 'faint xs num'}, plural(count(r.id), 'light')))),
+        draft.map((r) => h('div', {class: 'role-row'},
+          h('span', {class: ['role-icon', r.game]}, roleMark(r)),
+          h('div', {class: 'role-main'},
+            h('input', {class: 'input', value: r.name, maxLength: 30, placeholder: 'Name, like Tree or TV strip', 'aria-label': 'Role name',
+              onInput: (ev) => { r.name = ev.target.value; }}),
+            h('div', {class: 'role-game'},
+              seg([['team', 'Team colours', 'palette'], ['asis', 'Left as they are', 'zap']], r.game, (v) => { r.game = v; drawRoles(); }, 'seg-sm'),
+              h('span', {class: 'faint xs'}, r.isNew ? 'New' : plural(count(r.id), 'light')))),
+          h('button', {class: 'btn btn-ghost btn-icon btn-sm', title: 'Delete this role', 'aria-label': `Delete ${r.name || 'this role'}`,
+            onClick: () => { draft = draft.filter((x) => x !== r); if (r === added) added = null; drawRoles(); }}, icon('trash', 15)))),
+        draft.length < S.MAX_ROLES
+          ? h('button', {class: 'btn btn-ghost btn-sm roles-add', onClick: () => { draft.push(fresh()); drawRoles(true); }}, icon('plus', 15), 'Add a role')
+          : h('div', {class: 'hint'}, `That’s the most: ${S.MAX_ROLES} roles of your own.`));
+      const inputs = listEl.querySelectorAll('input');
+      if (focusLast) inputs[inputs.length - 1]?.focus();
+    };
+    drawRoles();
+    const saveBtn = h('button', {class: 'btn btn-primary', onClick: async () => {
+      saveBtn.disabled = true;
+      try {
+        const res = await api('roles', {roles: draft.map(({id, name, game}) => ({id, name: name.trim(), game}))});
+        applyRoles(res.roles, added && res.roles.some((r) => r.id === added.id) ? [assign.id, added.id] : null);
+        s.close();
+      } catch (err) {
+        saveBtn.disabled = false;
+        toast(`Couldn’t save your roles: ${err.message}`, 'bad');
+      }
+    }}, 'Save roles');
+    const s = sheet('Light roles', h('div', {class: 'stack roles-sheet'},
+      h('p', {class: 'prose small'}, 'Put lights into roles, like Tree, TV strip or Ceiling, then give each role its own lane in a celebration. ',
+        'A role you don’t give a lane of its own plays the Team colours or Flash lane, whichever it’s like.'),
+      listEl),
+    [h('span', {class: 'spacer'}), h('button', {class: 'btn btn-ghost', onClick: () => s.close()}, 'Cancel'), saveBtn]);
+    s.el.classList.add('sheet-wide');
+    if (added) { const ins = s.el.querySelectorAll('.roles-list input'); ins[ins.length - 1]?.focus(); }
+  }
+
+  /** Take the saved roles: lights in a role that's gone, or that no longer fits them, go to a built-in role. */
+  function applyRoles(next, put) {
+    const old = allRoles;
+    allRoles = next;
+    let changed = false;
+    for (const [i, rid] of Object.entries(roles)) {
+      const e = byId(i);
+      let r = roleById(rid);
+      if (!r) {
+        const was = old.find((x) => x.id === rid);
+        roles[i] = was ? S.baseLane(was.game) : defaultRole(e || {});
+        changed = true;
+        r = roleById(roles[i]);
+      }
+      if (e && r && !fits(r, e)) { roles[i] = 'flash'; changed = true; }
+    }
+    if (put) {
+      const [i, rid] = put;
+      if (fits(roleById(rid), byId(i))) { roles[i] = rid; changed = true; }
+    }
+    if (changed) { saving = 'saving'; save(); }
+    toast('Roles saved.', 'ok');
+    drawHead(); drawList(); drawTray();
   }
 
   /** A swatch the live poll can find and repaint. */
@@ -253,38 +374,39 @@ export function render(root, {embedded, params} = {}) {
   function drawTray() {
     if (!cat) { mount(tray); mount(mobileBar); return; }
     const picked = Object.keys(roles).map(byId).filter(Boolean);
-    const by = (r) => picked.filter((e) => roles[e.id] === r).sort((a, b) => a.name.localeCompare(b.name));
+    const by = (r) => picked.filter((e) => playing(e).id === r).sort((a, b) => a.name.localeCompare(b.name));
     const status = saving === 'saving' ? h('span', {class: 'faint xs row', style: 'gap:6px'}, h('span', {class: 'spin'}), 'Saving')
       : saving === 'error' ? h('span', {class: 'xs', style: 'color:var(--bad)'}, 'Not saved')
         : h('span', {class: 'faint xs row', style: 'gap:5px'}, icon('check', 13), 'Saved');
-    const group = (r, hint) => {
-      const items = by(r);
+    const group = (r) => {
+      const items = by(r.id);
       return h('div', {class: 'tray-group'},
-        h('div', {class: 'tray-group-head'}, h('b', null, ROLES[r]), h('span', {class: 'faint num'}, items.length)),
-        h('div', {class: 'hint'}, hint),
+        h('div', {class: 'tray-group-head'}, h('span', {class: ['role-icon', r.game]}, roleMark(r)), h('b', null, r.name), h('span', {class: 'faint num'}, items.length)),
+        h('div', {class: 'hint'}, roleHint(r)),
         items.length ? h('div', {class: 'tray-items'}, items.map((e) => {
           return h('div', {class: 'tray-item'}, liveSwatch(e, 'sm'), h('span', {class: 'ellipsis'}, e.name), h('span', {class: 'faint xs ellipsis'}, areaName(e.area)),
             h('button', {class: 'btn btn-ghost btn-icon btn-sm', 'aria-label': `Unpick ${e.name}`, onClick: () => setRole([e.id], null)}, icon('x', 14)));
-        })) : h('div', {class: 'tray-empty faint small'}, 'None yet'));
+        })) : h('div', {class: 'tray-empty faint small'}, r.builtin ? 'None yet' : 'None yet. Choose it from a light’s role menu.'));
     };
-    const body = [
-      group('team', 'Team colours through the game, and the full show on every score.'),
-      group('flash', 'Left as they are, with a quick flash when your team scores (if they’re on).'),
-    ];
+    const rolesBtn = () => h('button', {class: 'btn btn-ghost btn-sm', onClick: () => editRoles()}, icon('sliders', 15), 'Roles');
     mount(tray,
       h('div', {class: 'tray-head'}, h('div', {class: 'h2'}, 'Picked'), h('span', {class: 'badge num'}, picked.length), h('span', {class: 'spacer'}), status),
-      h('div', {class: 'tray-body'}, body),
-      picked.length ? h('div', {class: 'tray-foot'},
-        h('button', {class: 'btn btn-ghost btn-sm', onClick: () => { if (confirm('Unpick every light?')) setRole(Object.keys(roles), null); }}, 'Unpick all')) : null);
+      h('div', {class: 'tray-body'}, allRoles.map(group)),
+      h('div', {class: 'tray-foot'}, rolesBtn(), h('span', {class: 'spacer'}),
+        picked.length ? h('button', {class: 'btn btn-ghost btn-sm', onClick: () => { if (confirm('Unpick every light?')) setRole(Object.keys(roles), null); }}, 'Unpick all') : null));
     // phones: a bar that opens the same list in a sheet
-    const t = by('team').length, fl = by('flash').length;
+    const short = {team: 'team colours', flash: 'flash'};
+    const counts = allRoles.map((r) => [r, by(r.id).length]).filter(([r, n]) => n || r.builtin)
+      .map(([r, n]) => `${n} ${short[r.id] || r.name}`).join(' · ');
     mount(mobileBar, h('button', {class: 'lt-bar-btn', onClick: () => {
-      const s = sheet('Picked lights', h('div', {class: 'stack'}, group('team', 'Team colours through the game, and the full show on every score.'),
-        group('flash', 'Left as they are, with a quick flash when your team scores (if they’re on).')));
-      s.el.addEventListener('click', (ev) => { if (ev.target.closest('.tray-item button')) setTimeout(() => s.close(), 0); });
+      const s = sheet('Picked lights', h('div', {class: 'stack'}, allRoles.map(group)),
+        [rolesBtn(), h('span', {class: 'spacer'})]);
+      s.el.addEventListener('click', (ev) => {
+        if (ev.target.closest('.tray-item button') || ev.target.closest('.sheet-foot .btn')) setTimeout(() => s.close(), 0);
+      });
     }},
     h('span', {class: 'badge num'}, picked.length),
-    h('span', {class: 'ellipsis'}, picked.length ? `${t} team colours · ${fl} flash` : 'No lights picked yet'),
+    h('span', {class: 'ellipsis'}, picked.length ? counts : 'No lights picked yet'),
     h('span', {class: 'spacer'}), status, icon('chevRight', 16)));
   }
 

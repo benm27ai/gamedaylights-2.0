@@ -73,6 +73,8 @@ class Engine:
                 d.place = lambda: lightmap.order(self.cfg)
             if hasattr(d, "quiet"):   # and know which are in a quiet room now
                 d.quiet = set(self.quiet)
+            if hasattr(d, "roles"):   # and the light roles (yours as well as the built-in two)
+                d.roles = shows.roles(self.cfg)
             d.start()
         self.pixels = [d for d in self.devices if d.kind == "pixels"]
         self.scenes = [d for d in self.devices if d.kind == "scene"]

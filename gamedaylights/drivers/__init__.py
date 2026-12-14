@@ -3,7 +3,7 @@
   {"id": "d1", "type": "twinkly", "host": "192.168.x.x", "name": "Tree", "brightness": 1.0}
   {"id": "d4", "type": "preview", "leds": 100}
   {"id": "d7", "type": "homeassistant", "host": "supervisor" | "http://...:8123", "key": "<long-lived token>",
-   "lights": {"light.kitchen": "team" | "flash"}}
+   "lights": {"light.kitchen": "team" | "flash" | one of your roles, "r_..."}}
   {"id": "d8", "type": "sonos", "host": "...", "player": "RINCON_...", "volume": 40}   (a speaker for sounds)
 
 Every light except Twinkly goes through Home Assistant. Twinkly stays a direct driver because pixel

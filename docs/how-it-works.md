@@ -201,7 +201,7 @@ teams have hand-tuned colours in `colors.py`. Pull requests that tune more teams
 
 Zigbee, Z-Wave and Wi-Fi bulbs behind Home Assistant can't take 20 frames a second, and hard colour
 cuts on them look harsh. So on those lights each moment plays a **celebration**: a short timeline with a
-lane for each light role (team lights, flash lights) and blocks on each lane. Every block is a few
+lane for each light role and blocks on each lane. Every block is a few
 commands that use the bulb's own `transition`, so the bulb fades smoothly by itself:
 
 | Block | What the lights do |
@@ -223,6 +223,20 @@ drag blocks to move them, drag their edges to resize, double-click a lane to add
 your own lights in the page, and **Play on my lights** to try it for real. Built-in ones are saved as
 your own copy. The logic is `gamedaylights/shows.py`, with a copy in `web/app/shows.js` for the
 preview; a test checks the two agree.
+
+**Light roles.** Every picked light has a role. Two are built in: **Team colours** (colour lights only;
+team colours all game, and the celebration's Team colours lane on every score) and **Flash on scores**
+(any light; left as it is, then the Flash lane). You can add up to eight of your own on the Lights page,
+such as Tree or TV strip, and each one is either team colours all game or left as it is. In a celebration
+your role plays the Team colours or Flash lane, whichever it's like, until you give it a lane of its own
+(**Own lane for …** in the editor copies the lane it was following, to start from). A lane of its own
+with no blocks leaves those lights as they are. Lanes for team-colour roles last the whole celebration
+(a repeating one, like Victory, repeats them) and blend back to team colours; the others play once and go
+back as they were. A white or on/off light can't be in a team-colour
+role, so it plays the Flash lane. Roles are kept in `config.json` under `roles` (`[{id, name, game}]`,
+ids like `r_tree01`); each light's role is in the Home Assistant device's `lights` map, and each
+celebration's lanes are keyed by role id. Deleting a role moves its lights back to the built-in role of
+the same kind and drops its lanes.
 
 **Which lights join in** is chosen per moment, with the button beside each one on the Celebrations page.
 A penalty flag can light just the basement while a touchdown lights the whole house. A light that sits a

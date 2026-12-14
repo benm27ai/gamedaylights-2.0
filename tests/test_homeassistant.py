@@ -195,7 +195,8 @@ class TestHomeAssistant(unittest.TestCase):
     def test_game_saves_and_restores(self):
         d = self.driver({"light.lamp": "team", "light.strip": "team", "light.white": "team"})
         self.assertTrue(d.ok)
-        self.assertEqual(sorted(d.team_ids), ["light.lamp", "light.strip"])   # white-only light left out
+        self.assertEqual(sorted(d.team_ids), ["light.lamp", "light.strip"])   # white-only light: no team colours...
+        self.assertEqual(d.flash_ids, ["light.white"])   # ...it joins in as the lights left as they are do
         d.take_over()
         d.team({"hue": [(0, 34, 68), (105, 190, 40)]})
         L = self.fake.lights
@@ -275,6 +276,36 @@ class TestHomeAssistant(unittest.TestCase):
         time.sleep(1.0)
         d.release()   # and goes back to how it was when it joined
         self.assertEqual((L["light.lamp"]["attributes"]["brightness"], L["light.strip"]["state"]), (60, "off"))
+
+    def test_your_roles_play_their_own_lanes(self):
+        d = ha.HomeAssistant({"id": "h", "type": "homeassistant", "host": self.fake.host, "key": TOKEN, "lights": {
+            "light.lamp": "r_tree01", "light.strip": "team", "light.bulb": "r_accent", "light.white": "r_gone99"}}, self.state)
+        d.roles = [dict(r) for r in shows.BUILTIN_ROLES] + [{"id": "r_tree01", "name": "Tree", "game": "team"},
+                                                           {"id": "r_accent", "name": "Accents", "game": "asis"}]
+        d.start()
+        self.assertEqual(d.role_of, {"light.lamp": "r_tree01", "light.strip": "team", "light.bulb": "r_accent",
+                                     "light.white": "flash"})   # a role that's gone: the built-in one of its kind
+        self.assertEqual(sorted(d.team_ids), ["light.lamp", "light.strip"])
+        pal = {"hue": [(0, 34, 68), (105, 190, 40)]}
+        follow = shows.clean({"length": 1, "lanes": {"team": [{"start": 0, "dur": 1, "fx": "glow"}]}})
+        self.assertEqual(sorted((lane, game, sorted(ids)) for lane, game, ids in d.groups(follow)),   # no map: any order
+                         [("flash", "asis", ["light.bulb", "light.white"]), ("team", "team", ["light.lamp", "light.strip"])])
+        own = shows.clean({"length": 0.6, "lanes": {
+            "team": [{"start": 0, "dur": 0.6, "fx": "glow", "c1": "secondary", "ease": 0}],
+            "r_tree01": [{"start": 0, "dur": 0.6, "fx": "glow", "c1": "#ff0000", "ease": 0}],
+            "r_accent": [{"start": 0, "dur": 0.6, "fx": "glow", "c1": "#0000ff", "ease": 0}]}})
+        d.take_over()
+        d.effect(Effect("touchdown", 5), pal, pal, show=own)
+        time.sleep(0.4)
+        sent = {(json.dumps(b["entity_id"]), tuple(b.get("rgb_color") or ())) for s, b in self.fake.calls if s == "turn_on"}
+        self.assertIn(('["light.lamp"]', (255, 0, 0)), sent)       # the Tree's own lane
+        self.assertIn(('["light.strip"]', (105, 190, 40)), sent)   # team colours: the team lane
+        self.assertIn(('["light.bulb"]', (0, 0, 255)), sent)      # Accents: its own lane, as it's on
+        self.assertFalse(any("light.white" in str(b["entity_id"]) for _, b in self.fake.calls))   # the flash lane is empty
+        time.sleep(1.2)
+        L = self.fake.lights
+        self.assertEqual(L["light.bulb"]["attributes"]["hs_color"], [30, 80])   # left as it was, afterwards
+        d.release()
 
     def test_interrupt_stops_a_celebration(self):
         d = self.driver({"light.lamp": "team"})
@@ -376,10 +407,11 @@ class TestLightPicker(unittest.TestCase):
                                          "light.white": "team"}}, self.state)
         d.start()
         self.assertEqual(d.team_ids, [])   # a white light can't show team colours
-        self.assertEqual(d.kinds, {"light.dimmer": "white", "light.plug": "onoff", "switch.goal_lamp": "onoff"})
+        self.assertEqual(d.kinds, {"light.dimmer": "white", "light.plug": "onoff", "switch.goal_lamp": "onoff",
+                                   "light.white": "white"})
         show = {"length": 2, "lanes": {"flash": [{"start": 0, "dur": 1.6, "fx": "flash", "c1": "secondary", "b1": 1,
                                                   "c2": "secondary", "b2": 0.2, "rate": 0.8}]}}
-        d._flash(shows.compile(show, {"hue": [(0, 34, 68), (105, 190, 40)]}), d.flash_ids)
+        d._flash(shows.compile(show, {"hue": [(0, 34, 68), (105, 190, 40)]}), "flash", [i for i in d.flash_ids if i != "light.white"])
         calls = self.fake.calls
         self.assertIn(("turn_on", {"entity_id": "switch.goal_lamp"}), calls)   # off switch blinks on...
         self.assertEqual(self.fake.lights["switch.goal_lamp"]["state"], "off")   # ...and ends as it was

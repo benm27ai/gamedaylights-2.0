@@ -4,11 +4,16 @@ Inside the Home Assistant add-on it needs no setup: the Supervisor hands the add
 (SUPERVISOR_TOKEN, enabled by `homeassistant_api: true` in the add-on config). Anywhere else it needs the
 Home Assistant URL and a long-lived access token (your profile page in Home Assistant, at the bottom).
 
-Each picked light gets a role:
-  team   team colours while the game is on, and the celebration's team lane (colour lights only)
-  flash  left alone, except for the celebration's flash lane, only if it is on at the time: colours on a
-         colour light, brightness on a white one, on/off on a plain one. A switch (a goal lamp on a smart
-         plug, say) joins in whether it was on or not. Each goes back to exactly how it was afterwards.
+Each picked light gets a role (shows.py): one of the built-in two, or one of yours, which is either kind:
+  team colours ("team", and yours with game "team")
+         team colours while the game is on, and the role's lane in a celebration (colour lights only: a
+         white or on/off light in one of these joins in as the next kind does)
+  left as they are ("flash", and yours with game "asis")
+         left alone, except for the role's lane in a celebration, only if it is on at the time: colours
+         on a colour light, brightness on a white one, on/off on a plain one. A switch (a goal lamp on a
+         smart plug, say) joins in whether it was on or not. Each goes back to exactly how it was afterwards.
+A role of yours plays its own lane if the celebration has one, else the built-in lane of its kind, together
+with the built-in role's lights (so a dance alternates across all of them).
 Speakers: any media_player picked in "speakers" plays the game-day sounds (Sonos, Google Cast, HomePod via
 AirPlay, Echo via Alexa Media ...). Ones that support announcements play it over what's on, which dips
 and comes back; the rest stop, play the sound and don't resume.
@@ -122,16 +127,35 @@ class HomeAssistant(SceneDriver):
     def __init__(self, cfg, state):
         super().__init__(cfg, state)
         self.api = API(cfg.get("host"), cfg.get("key"))
-        roles = cfg.get("lights") or {}
-        self.team_ids = [i for i, r in roles.items() if r == "team"]
-        self.flash_ids = [i for i, r in roles.items() if r == "flash"]
-        self.kinds = {}            # flash entity -> kind(): how it can flash
-        self.gen, self.flashing, self.home = 0, False, None
+        self.picks = dict(cfg.get("lights") or {})   # entity -> role id, as picked
+        self.roles = [dict(r) for r in shows.BUILTIN_ROLES]   # every role; the engine sets shows.roles(cfg)
+        self.kinds = {}            # entity left as it is -> kind(): how it can join in
+        self.assign()
+        self.gen, self.flashing, self.home = 0, set(), None   # flashing: lanes of lights left as they are, playing
         self.place = dict          # () -> {light: rank on the map}; the engine points it at the light map
         self.quiet = set()         # lights in a quiet room right now (house rules): left alone
         self.speaker_ids = list(cfg.get("speakers") or [])
         self.announce = set()      # speakers that play over what's on
         self.volume = int(cfg.get("volume", 40))
+
+    def assign(self, lights=None):
+        """Each picked light's role (role_of), and the lights in team colours (team_ids) and the ones left as
+        they are (flash_ids). lights: Home Assistant's states, once known. A light in a role that's gone takes
+        the built-in role of its kind; one that can't show colours can't wear team colours, so it joins in as
+        the lights left as they are do."""
+        known = {r["id"]: r for r in self.roles}
+        self.role_of = {}
+        for i, rid in self.picks.items():
+            if lights is not None and i not in lights:
+                continue
+            k = kind(lights[i]) if lights is not None else ("onoff" if i.startswith("switch.") else "color")
+            r = known.get(rid) or known["team" if k == "color" else "flash"]
+            if r["game"] == "team" and k != "color":
+                r = known["flash"]
+            self.role_of[i] = r["id"]
+        game = {r["id"]: r["game"] for r in self.roles}
+        self.team_ids = [i for i, r in self.role_of.items() if game[r] == "team"]
+        self.flash_ids = [i for i, r in self.role_of.items() if game[r] == "asis"]
 
     @property
     def plays_sound(self):
@@ -161,9 +185,8 @@ class HomeAssistant(SceneDriver):
             return
         try:
             lights = self.api.switchables()
-            missing = [i for i in self.team_ids + self.flash_ids if i not in lights]
-            self.team_ids = [i for i in self.team_ids if i in lights and kind(lights[i]) == "color"]
-            self.flash_ids = [i for i in self.flash_ids if i in lights]
+            missing = [i for i in self.picks if i not in lights]
+            self.assign(lights)
             self.kinds = {i: kind(lights[i]) for i in self.flash_ids}
             if self.speaker_ids:
                 players = self.api.players()
@@ -172,7 +195,9 @@ class HomeAssistant(SceneDriver):
                 self.announce = {i for i in self.speaker_ids
                                  if int((players[i].get("attributes") or {}).get("supported_features") or 0) & ANNOUNCE}
             self.ok, self.error = True, (f"{len(missing)} light(s)/speaker(s) no longer in Home Assistant" if missing else None)
+            mine = [r for r in self.roles if not r.get("builtin") and r["id"] in self.role_of.values()]
             log(f"home assistant: {len(self.team_ids)} team light(s), {len(self.flash_ids)} flash-on-score light(s)"
+                + (f" ({', '.join(r['name'] for r in mine)} among them)" if mine else "")
                 + (f", {len(self.speaker_ids)} speaker(s)" if self.speaker_ids else ""))
         except Exception as e:
             self.ok, self.error = False, f"{type(e).__name__}: {e}"
@@ -212,6 +237,15 @@ class HomeAssistant(SceneDriver):
         b, a = palette["hue"]
         self.on(self.ordered(self.team_ids, self.quiet), b, transition=transition, split=a)
 
+    def look(self, ids, palette, transition=0.5):
+        """The team look on some of the team lights: the two colours on every other light, counted across all
+        of them in map order, so part of the house blends back to the same look as the rest."""
+        pos = {i: k for k, i in enumerate(self.ordered(self.team_ids, self.quiet))}
+        b, a = palette["hue"]
+        ids = [i for i in ids if i in pos]
+        for colour, part in ((b, 0), (a, 1)):
+            self.on([i for i in ids if pos[i] % 2 == part], colour, transition=transition)
+
     def set_quiet(self, ids):
         """The lights in a quiet room now (house rules). Ones that just went quiet go back to how they were;
         ones whose quiet time is over join the team look again."""
@@ -237,8 +271,7 @@ class HomeAssistant(SceneDriver):
                 back = []
         self.saved = saved
         if back and self.home:
-            b, a = self.home["hue"]
-            self.on(self.ordered(back), b, transition=1.5, split=a)
+            self.look(back, self.home, transition=1.5)
         quieted = sum(i in gone for i in self.team_ids)
         parts = ([f"{quieted} light(s) back to how they were"] if quieted else []) + \
                 ([f"{len(back)} back in team colours"] if back else [])
@@ -266,21 +299,36 @@ class HomeAssistant(SceneDriver):
             self.team(self.home)
 
     # ---- effects ----
+    def groups(self, show, skip=()):
+        """[(lane, game, lights in map order)]: which lights play which of the show's lanes. Roles that play
+        the same lane play it together (a dance alternates across all of them). skip: lights sitting it out."""
+        out = {}
+        for r in self.roles:
+            ids = [i for i, x in self.role_of.items() if x == r["id"] and i not in skip]
+            if ids:
+                out.setdefault((shows.lane_of(show, r), r["game"]), []).extend(ids)
+        return [(lane, game, self.ordered(ids)) for (lane, game), ids in out.items()]
+
     def effect(self, eff, palette, home, show=None, length=None, skip=()):
         """Play a celebration (shows.py) in `palette`, then blend back to `home`.
-        Team lights follow the show's team lane; flash lights that are on (and switches) its flash lane.
-        skip: lights that sit this one out (they stay as they are)."""
+        Each role's lights play its lane: team lights throughout, lights left as they are only if they're on
+        (and switches). skip: lights that sit this one out (they stay as they are)."""
         if not self.ok or show is None:
             return
-        plan = shows.compile(show, palette, shows.play_length(show, eff.length) if length is None else length)
-        skip = set(skip) | self.quiet
-        team, flash = self.ordered(self.team_ids, skip), self.ordered(self.flash_ids, skip)
-        if plan["flash"] and flash and not self.flashing:
-            threading.Thread(target=self._flash, args=(plan, flash), daemon=True).start()
+        show = shows.clean(show, keep_id=True)
+        groups = self.groups(show, set(skip) | self.quiet)
+        plan = shows.compile(show, palette, shows.play_length(show, eff.length) if length is None else length,
+                             loop={lane for lane, game, _ in groups if game == "team"} | {"team"})
         self.home = home
         self.gen += 1
-        if self.active and team and plan["team"]:
-            threading.Thread(target=self._effect, args=(plan, self.gen, team), daemon=True).start()
+        for lane, game, ids in groups:
+            if not plan["lanes"].get(lane):
+                continue
+            if game == "asis":
+                if lane not in self.flashing:
+                    threading.Thread(target=self._flash, args=(plan, lane, ids), daemon=True).start()
+            elif self.active:
+                threading.Thread(target=self._effect, args=(plan, self.gen, lane, ids), daemon=True).start()
 
     def _wait(self, until, gen=None):
         """Sleep until `until`; False if a newer effect (or an interrupt) took over meanwhile."""
@@ -316,21 +364,22 @@ class HomeAssistant(SceneDriver):
                 body["rgb_color"] = list(c["rgb"])
             self._call("turn_on", body)
 
-    def _effect(self, plan, gen, ids):
+    def _effect(self, plan, gen, lane, ids):
+        """One lane on team lights, then they blend back to the team look."""
         t0 = time.time()
-        for c in plan["team"]:
+        for c in plan["lanes"][lane]:
             if not self._wait(t0 + c["t"], gen):
                 return
             self._send(ids if c["part"] is None else ids[c["part"]::2], c)
-        if not self._wait(t0 + plan["team_end"], gen):
+        if not self._wait(t0 + plan["ends"][lane], gen):
             return
         if plan["end"] == "team" and self.home:
-            self.team(self.home, transition=1.5)   # blend back, don't jump
+            self.look(ids, self.home, transition=1.5)   # blend back, don't jump
 
-    def _flash(self, plan, flash):
-        """The flash lane, on flash lights that are on right now (and switches, on or not), then each one
-        goes back to exactly how it was."""
-        self.flashing = True
+    def _flash(self, plan, lane, flash):
+        """One lane on lights left as they are: the ones that are on right now (and switches, on or not), then
+        each one goes back to exactly how it was."""
+        self.flashing.add(lane)
         try:
             now = self.api.switchables()
             before = {i: snapshot(now[i]) for i in flash
@@ -339,10 +388,10 @@ class HomeAssistant(SceneDriver):
                 return
             ids = list(before)
             t0 = time.time()
-            for c in plan["flash"]:
+            for c in plan["lanes"][lane]:
                 self._wait(t0 + c["t"])
                 self._send(ids if c["part"] is None else ids[c["part"]::2], c, self.kinds)
-            self._wait(t0 + plan["flash_end"])
+            self._wait(t0 + plan["ends"][lane])
             for i, s in before.items():
                 if i.startswith("switch.") or self.kinds.get(i) == "onoff":
                     self._call("turn_on" if s["on"] else "turn_off", {"entity_id": i}, domain=i.split(".", 1)[0])
@@ -352,7 +401,7 @@ class HomeAssistant(SceneDriver):
         except Exception as e:
             log("home assistant flash error:", e)
         finally:
-            self.flashing = False
+            self.flashing.discard(lane)
 
     def _call(self, service, body, domain="light"):
         try:
@@ -361,7 +410,8 @@ class HomeAssistant(SceneDriver):
             log("home assistant error:", e)
 
     def status(self):
-        return dict(super().status(), team_lights=len(self.team_ids), flash_lights=len(self.flash_ids))
+        return dict(super().status(), team_lights=len(self.team_ids), flash_lights=len(self.flash_ids),
+                    roles={r["id"]: sum(x == r["id"] for x in self.role_of.values()) for r in self.roles})
 
 
 # ---- the light picker ----

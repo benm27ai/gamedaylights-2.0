@@ -56,6 +56,12 @@ Versions before 2.0 are the original project's.
     in team colours. Quiet rooms are hatched on the light map.
   - The Game page says when a rule is holding the lights back, and when it last did. The test buttons
     always play.
+- **Light roles of your own** (2.0.0b4): put lights into roles like Tree, TV strip or Ceiling, from the
+  role menu on each light or the **Roles** sheet on the Lights page (up to eight). Each role is either
+  team colours all game or left as it is. On the timeline every role has its own lane: a role plays the
+  Team colours or Flash lane until you give it one of its own, and an empty lane of its own leaves those
+  lights as they are. Delete a role and its lights go back to Team colours or Flash on scores. The Game
+  page counts lights by role.
 - **Flash on scores works on any light:** colour lights follow the celebration's flash lane, white-only
   lights follow its brightness, and on/off lights and switches switch with it.
 - **Teams page:**

@@ -189,9 +189,11 @@ export function render(root, {go}) {
     const away = !!(s.paused_until || s.rules?.vacation);
     const what = s.playing || (away ? 'Vacation mode' : g && g.state === 'in' ? 'Team colours' : g ? 'Team colours at kickoff' : s.theme_now || (s.theme ? 'Starting theme…' : 'Resting'));
     const skipping = s.next_game && s.skipped === s.next_game.id && !g;
+    // lights per role: the built-in two, then yours ("2 TV backlights")
     const bits = [
-      ha.team ? plural(ha.team, 'team-colour light') : null,
-      ha.flash ? `${ha.flash} flash on scores` : null,
+      ...(ha.roles ? ha.roles.filter((r) => r.n).map((r) => (r.id === 'team' ? plural(r.n, 'team-colour light')
+        : r.id === 'flash' ? `${r.n} flash on scores` : `${r.n} ${r.name}`))
+        : [ha.team ? plural(ha.team, 'team-colour light') : null, ha.flash ? `${ha.flash} flash on scores` : null]),
       ...pixels.map((d) => `${d.name}${d.leds ? ` (${d.leds} LEDs)` : ''}`),
     ].filter(Boolean);
     const pause = h('details', {class: 'pause-menu', open: pauseOpen, onToggle: (e) => (pauseOpen = e.target.open)},

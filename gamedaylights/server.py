@@ -161,11 +161,14 @@ class App:
         if not d:
             return {"in_addon": ha_drv.in_addon(), "id": None}
         drv = next((x for x in self.engine.devices if x.id == d["id"]), None)
-        roles = d.get("lights") or {}
+        picks = d.get("lights") or {}
+        rs = shows.roles(self.cfg)
+        known = {r["id"]: r["game"] for r in rs}
         return {"in_addon": ha_drv.in_addon(), "id": d["id"], "connected": bool(d.get("key")),
                 "ok": bool(drv and drv.ok), "error": drv.error if drv else None, "host": d.get("host"),
-                "picked": len(roles), "team": sum(r == "team" for r in roles.values()),
-                "flash": sum(r == "flash" for r in roles.values())}
+                "picked": len(picks), "team": sum(known.get(r) == "team" for r in picks.values()),
+                "flash": sum(known.get(r, "asis") == "asis" for r in picks.values()),
+                "roles": [dict(r, n=sum(v == r["id"] for v in picks.values())) for r in rs]}
 
     def celebrations(self):
         """For the Celebrations page: moments, shows, your teams' colours (to preview in) and your lights."""
@@ -181,9 +184,11 @@ class App:
             pals.append({"key": key, "name": names.get(key, key.split(":", 1)[-1]),
                          "primary": "#%02x%02x%02x" % tuple(base), "secondary": "#%02x%02x%02x" % tuple(accent)})
         d = self.ha_device() or {}
-        roles = d.get("lights") or {}
-        return {"moments": shows.moments(cfg), "shows": shows.all_shows(cfg), "palettes": pals,
-                "lights": {lane: [i for i, r in roles.items() if r == lane] for lane in shows.LANES},
+        picks = d.get("lights") or {}
+        rs = shows.roles(cfg)
+        known = {r["id"] for r in rs}
+        return {"moments": shows.moments(cfg), "shows": shows.all_shows(cfg), "palettes": pals, "roles": rs,
+                "lights": {r["id"]: [i for i, x in picks.items() if (x if x in known else "flash") == r["id"]] for r in rs},
                 "pixels": [{"id": x["id"], "name": x.get("name") or "Twinkly"} for x in cfg["devices"]
                            if x["type"] == "twinkly" and x.get("enabled", True)],
                 "map": lightmap.get(cfg), "ha": d.get("id"),
@@ -299,7 +304,8 @@ def make_handler(app):
                     cat = ha_drv.catalog(d["host"], d["key"])
                     for x in cat["entities"]:
                         x["role"] = roles.get(x["id"])
-                    return self.reply(dict(cat, device=d["id"], options=d.get("options") or {}, map=lightmap.get(app.cfg)))
+                    return self.reply(dict(cat, device=d["id"], options=d.get("options") or {}, map=lightmap.get(app.cfg),
+                                           roles=shows.roles(app.cfg)))
                 if p == "/api/lights":   # Home Assistant: lights to pick roles for
                     d = app.cfg.device(q.get("id"))
                     if not d or d["type"] != "homeassistant" or not d.get("key"):
@@ -405,6 +411,12 @@ def make_handler(app):
                 e.rules.at = 0   # check them again now
                 log("house rules saved")
                 return dict(app.house_rules(), rules=r)
+            elif p == "/api/roles":   # your own light roles: {"roles": [{id, name, game}]}; the built-in two stay
+                rs = shows.save_roles(cfg, b.get("roles"))
+                e.reload = True
+                log("light roles saved:", ", ".join(r["name"] for r in rs if not r["builtin"]) or "the built-in two")
+                d = app.ha_device() or {}
+                return {"roles": rs, "lights": d.get("lights") or {}}
             elif p == "/api/map":   # the light map: {"rooms": {...}, "pins": {...}}
                 return {"map": lightmap.save(cfg, b.get("map"))}
             elif p == "/api/shows/save":
