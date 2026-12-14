@@ -114,7 +114,7 @@ export function createMock() {
   const allRoles = () => [...BUILT, ...myRoles.map((r) => ({...r, builtin: false}))];
   const gameOf = (rid) => allRoles().find((r) => r.id === rid)?.game;
   const cfg = {
-    setup_done: true, teams: ['nfl:CIN', 'nhl:DET', 'eng.1:ARS'], celebrate_opp: true, flags: true, theme: 'x_aurora',
+    setup_done: true, teams: ['nfl:CIN', 'nhl:DET', 'eng.1:ARS'], celebrate_opp: true, flags: true, first_downs: true, theme: 'x_aurora',
     viz: 'glow', viz_album: true, pregame_minutes: 60, after_win_hours: 2, delay_preset: 'livetv', shuffle_minutes: 5,
     delay: {default: 35, 'nfl:CIN': 38}, team_settings: {'nhl:DET': {mode: 'wins', win: 'short'}},
     sound: {on: true, url: 'http://192.168.1.20:8471', sounds: {}, team: {}},
@@ -157,7 +157,7 @@ export function createMock() {
       limelight: rules.limelight ? {state: 'idle', show: null} : null,
       room_lights: {}, room_names: Object.fromEntries(AREAS.map((a) => [a.id, a.name])), error: null};
   };
-  mine.push({id: 'my_whodey', name: 'Who Dey roar', about: '', length: 12, end: 'team', loop: false, lanes: {
+  mine.push({id: 'my_whodey', name: 'Who Dey roar', about: '', length: 12, end: 'team', back: 4, loop: false, lanes: {
     team: [{start: 0, dur: 1.2, fx: 'dark', ease: 0.6}, {start: 1.2, dur: 1.4, fx: 'glow', c1: 'primary', b1: 1, ease: 0.4},
       {start: 2.6, dur: 6, fx: 'dance', c1: 'primary', c2: 'secondary', b1: 1, rate: 1.4},
       {start: 8.6, dur: 3.4, fx: 'breathe', c1: 'primary', c2: 'primary', b1: 1, b2: 0.45, rate: 2.2}],
@@ -172,13 +172,14 @@ export function createMock() {
     team: [{start: 0, dur: 4.4, fx: 'chase', c1: 'white', c2: 'primary', b1: 1, b2: 0.2, rate: 2.2},
       {start: 4.4, dur: 3.6, fx: 'chase', c1: 'secondary', c2: 'primary', b1: 1, b2: 0.3, rate: 1.8, dir: 'bounce'},
       {start: 8, dur: 2, fx: 'glow', c1: 'secondary', b1: 1, ease: 1}],
-    flash: [{start: 0, dur: 6, fx: 'sparkle', c1: 'white', c2: 'primary', b1: 1, b2: 0.4, rate: 0.6}]}});
+    flash: [{start: 0, dur: 6, fx: 'sparkle', c1: 'white', c2: 'current', b1: 1, b2: 0.4, rate: 0.6}]}});
   const M = (key, label, group, def, league, kind) => ({key, label, group, default: def, try: {league, kind}});
   const MOMENTS = [
     M('football:kickoff', 'Kickoff', 'Football', 'sunrise', 'nfl', 'kickoff'), M('football:td', 'Touchdown', 'Football', 'swell', 'nfl', 'td'),
     M('football:fg', 'Field goal', 'Football', 'glow', 'nfl', 'fg'), M('football:pat', 'Extra point', 'Football', 'nod', 'nfl', 'pat'),
     M('football:two', 'Two-point / safety', 'Football', 'glow', 'nfl', 'two'), M('football:flag', 'Penalty flag', 'Football', 'flagwave', 'nfl', 'flag'),
     M('football:challenge', 'Challenge flag', 'Football', 'flagwave', 'nfl', 'challenge'),
+    M('football:first', 'First down', 'Football', 'chains', 'nfl', 'first'),
     M('hockey:puckdrop', 'Puck drop', 'Hockey', 'sunrise', 'nhl', 'puckdrop'), M('hockey:goal', 'Goal', 'Hockey', 'swell', 'nhl', 'goal'),
     M('soccer:kickoff', 'Kick-off', 'Soccer', 'sunrise', 'eng.1', 'kickoff'), M('soccer:goal', 'Goal', 'Soccer', 'swell', 'eng.1', 'goal'),
     M('opp', 'Their score', 'Every game', 'glow', 'nfl', 'opp_td'), M('win', 'Win', 'Every game', 'victory', 'nfl', 'win_short'),
@@ -218,7 +219,7 @@ export function createMock() {
       clock: `${Math.floor(Math.max(0, clock - (now - t0)) / 60)}:${String(Math.floor(Math.max(0, clock - (now - t0)) % 60)).padStart(2, '0')} - 3rd`};
     const picked = Object.keys(roles).length;
     return {
-      version: '2.0.0b5', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
+      version: '2.0.0b6', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
       feed_lag: 7, last_score: `+7 (${us}-${them})`, ago: Math.round(now - lastScoreAt), hist: hist().map(([a, c, p]) => [a, c, p]),
       muted: false, skipped: null, paused_until: pausedUntil,
       rules: (() => { const n = ruleNow(); return {hold: n.hold, vacation: n.vacation ? 'Vacation mode' : null, quiet: n.quiet_rooms.map((a) => AREAS.find((x) => x.id === a)?.name || a),
@@ -235,7 +236,7 @@ export function createMock() {
       has_pixels: true, dancing: false, airplay: false, timing: {}, viz: cfg.viz, viz_album: true, now_playing: null,
       visualizers: {glow: 'Glow', bars: 'Equalizer', rings: 'Rings', sparkle: 'Sparkle', wave: 'Wave', fire: 'Fire', strobe: 'Party strobe', spectrum: 'Spectrum'},
       teams: cfg.teams,
-      test_buttons: {nfl: [['td', 'Touchdown'], ['fg', 'Field goal'], ['kickoff', 'Kickoff'], ['opp_td', 'Their touchdown'], ['flag', 'Penalty flag'], ['challenge', 'Challenge flag']],
+      test_buttons: {nfl: [['td', 'Touchdown'], ['fg', 'Field goal'], ['kickoff', 'Kickoff'], ['opp_td', 'Their touchdown'], ['first', 'First down'], ['flag', 'Penalty flag'], ['challenge', 'Challenge flag']],
         nhl: [['goal', 'Goal'], ['puckdrop', 'Puck drop'], ['opp_goal', 'Their goal']], 'eng.1': [['goal', 'Goal'], ['kickoff', 'Kick-off'], ['opp_goal', 'Their goal']]},
       league_names: {nfl: 'NFL', nhl: 'NHL', 'eng.1': 'Premier League', nba: 'NBA', mlb: 'MLB'},
     };

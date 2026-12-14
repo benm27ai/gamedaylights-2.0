@@ -282,6 +282,13 @@ class Engine:
         self.use(home)
         self.fade_out()
         self.status["playing"] = None
+        return show
+
+    def settle(self, show):
+        """Outside a game: let the lights fade back (over the show's own time) before handing them back."""
+        until = time.time() + (show["back"] if show and show["end"] == "team" else 0)
+        while time.time() < until and not self.requests:
+            time.sleep(0.1)
 
     def try_show(self, show, key, game_id):
         """The timeline editor's "Play on my lights": one celebration on the Home Assistant lights, in a team's
@@ -301,7 +308,7 @@ class Engine:
             if d.ok and d.active:
                 self.safe(d.effect, eff, home, home, show, length)
         start = time.time()
-        while time.time() < start + length + (1.6 if show["end"] == "team" else 0.2):
+        while time.time() < start + length + (show["back"] + 0.1 if show["end"] == "team" else 0.2):
             if self.requests:
                 for d in self.scenes:
                     self.safe(d.interrupt)
@@ -534,7 +541,7 @@ class Engine:
                         self.take_over()
                         for d in self.scenes:
                             self.safe(d.team, pal)
-                        self.play(lg, kind, opp if kind.startswith("opp_") else pal, pal)
+                        self.settle(self.play(lg, kind, opp if kind.startswith("opp_") else pal, pal))
                         self.release(pixels=not self.theme["on"])   # a theme keeps the tree: no blink back to its own mode
 
             # ---- scoreboard ----
@@ -613,6 +620,13 @@ class Engine:
                         self.status["last_score"] = f"+{g['us'] - prev_g['us']} ({g['us']}-{g['them']})"
                     for side, k, d in league.detect(prev_g, g, memo):
                         if mode == "wins":   # this team only gets a win celebration
+                            continue
+                        if k == "first":   # football: our first down (scoreboard down and distance)
+                            if self.cfg["first_downs"]:
+                                when = now - lag + delay
+                                log(f"{g['team']}: first down ({(g.get('situation') or {}).get('text') or '?'}), "
+                                    f"showing it in {when - now:.0f}s")
+                                queue.append((when, k)); queue.sort()
                             continue
                         if side == "them" and not self.cfg["celebrate_opp"] and g["opp"] not in self.wanted():
                             log(f"{g['opp']}: {k} ({g['us']}-{g['them']}), opponent celebrations are off")
@@ -708,7 +722,7 @@ class Engine:
                     self.take_over(ids=ids)   # a running theme keeps the tree (its real state is already saved)
                     for d in self.scenes:
                         self.safe(d.team, home)
-                    self.play(league, k, opp_pal if k.startswith("opp_") else home, home)
+                    self.settle(self.play(league, k, opp_pal if k.startswith("opp_") else home, home))
                     self.release(pixels=not self.theme["on"])
                     if k in ("win", "win_short"):   # (anything else was a test button)
                         game_id, self.status["game"] = None, None

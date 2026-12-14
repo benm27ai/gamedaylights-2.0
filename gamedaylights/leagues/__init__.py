@@ -1,5 +1,7 @@
 """Sports leagues. Each maps score changes to effects and knows how to calibrate the TV delay."""
 import datetime
+import re
+import time
 
 from ..effects import RED_FLAG, YELLOW_FLAG, Effect
 from ..util import http_json, log
@@ -19,13 +21,48 @@ class NFL(League):
         "kickoff": Effect("kickoff", 10, hue=7, label="Kickoff"),
         "flag": Effect("flag", 5, hue=2, label="Penalty flag", color=YELLOW_FLAG),
         "challenge": Effect("flag", 7, hue=4, label="Challenge flag", color=RED_FLAG),
+        "first": Effect("pulse", 4, hue=1, label="First down"),
     }
+    default_shows = {"first": "chains"}   # a short, calm wave: there are a lot of them
     opp_length = {"td": 12, "fg": 5, "pat": 2, "two": 3}
     # seconds from the snap until the score is visible on TV (ball crosses the line / kick goes through)
     after_play = {"td": 6, "fg": 4, "pat": 3, "two": 5}
     test_buttons = [("td", "Touchdown"), ("fg", "Field goal"), ("kickoff", "Kickoff"), ("opp_td", "Their touchdown"),
-                    ("flag", "Penalty flag"), ("challenge", "Challenge flag")]
+                    ("first", "First down"), ("flag", "Penalty flag"), ("challenge", "Challenge flag")]
     has_flags = True
+    # the last play gave the ball away (or kicked it): a 1st down after it is the other team's, or a new drive
+    CHANGE = re.compile(r"intercept|fumble|\bpunts\b|\bkicks\b|kickoff|onside|turnover on downs|safety", re.I)
+
+    def detect(self, prev, g, memo):
+        """Scores, and our team's first downs ("first")."""
+        out = super().detect(prev, g, memo)
+        if self.first_down(g, memo, scored=bool(out)):
+            out.append(("us", "first", 0))
+        return out
+
+    def first_down(self, g, memo, scored=False):
+        """Whether our team just got a first down, from the scoreboard's down and distance (polled every few
+        seconds). A first down is a new set of downs on the same drive: our ball before and after, no score
+        in between, and either back to 1st down from a later down, or 1st down again with a fresh distance (a
+        long gain on 1st down, a penalty that gives a new set). A penalty that keeps the set changes the
+        distance by exactly the yards it moves the ball (1st & 10 -> 1st & 20 after holding, 1st & 5 after
+        offside): that one isn't. memo["downs"]: the last down and distance seen."""
+        s, last = g.get("situation"), memo.get("downs")
+        if scored:
+            memo.pop("downs", None)
+        if g.get("state") != "in" or not s or not s["down"] or not s["pos"]:
+            return False
+        memo["downs"] = dict(s, at=time.time(), score=(g["us"], g["them"]))
+        if (scored or not last or last["pos"] != "us" or s["pos"] != "us" or s["down"] != 1
+                or last["score"] != (g["us"], g["them"]) or time.time() - last["at"] > 150
+                or self.CHANGE.search(g.get("last_play") or "")):
+            return False
+        if last["down"] > 1:
+            return True
+        if None in (s["yard"], last["yard"], s["distance"], last["distance"]):
+            return False
+        moved = abs(s["yard"] - last["yard"])
+        return moved > 0 and s["distance"] <= 10 and abs(s["distance"] - last["distance"]) != moved
 
     def flag_kind(self, p):
         """'challenge' for a coach's challenge, 'flag' for a penalty, else None. Scoring plays are left to

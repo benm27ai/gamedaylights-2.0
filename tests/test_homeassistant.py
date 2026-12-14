@@ -329,6 +329,26 @@ class TestHomeAssistant(unittest.TestCase):
         self.assertFalse(any("light.lamp" in ids for ids in heads))             # it skips the light with its own lane
         d.release()
 
+    def test_current_colour_and_a_slow_fade_back(self):
+        d = self.driver({"light.lamp": "team", "light.bulb": "flash"})
+        d.take_over()
+        pal = {"hue": [(0, 34, 68), (105, 190, 40)]}
+        d.team(pal)
+        n = len(self.fake.calls)
+        show = {"length": 1.2, "back": 6, "lanes": {
+            "team": [{"start": 0, "dur": 1.2, "fx": "fade", "c1": "current", "c2": "#ff0000", "b2": 1, "ease": 0.3}],
+            "flash": [{"start": 0, "dur": 1.2, "fx": "fade", "c1": "#00ff00", "b1": 1, "c2": "current", "ease": 0.3}]}}
+        d.effect(Effect("touchdown", 15), pal, pal, show=show)
+        time.sleep(2.0)
+        lamp = [b for s, b in self.fake.calls[n:] if s == "turn_on" and b.get("entity_id") == ["light.lamp"]]
+        self.assertEqual([(b["rgb_color"], b["transition"]) for b in lamp],
+                         [([0, 34, 68], 0.3), ([255, 0, 0], 0.9), ([0, 34, 68], 6)])   # from the team look, back over 6 s
+        bulb = [b for s, b in self.fake.calls[n:] if s == "turn_on" and "light.bulb" in json.dumps(b["entity_id"])]
+        self.assertEqual(bulb[0]["rgb_color"], [0, 255, 0])
+        self.assertEqual([(b.get("hs_color"), b.get("brightness"), b["transition"]) for b in bulb[1:]],
+                         [([30, 80], 120, 0.9), ([30, 80], 120, 6)])   # drifts to how it was, and ends there
+        d.release()
+
     def test_interrupt_stops_a_celebration(self):
         d = self.driver({"light.lamp": "team"})
         d.take_over()

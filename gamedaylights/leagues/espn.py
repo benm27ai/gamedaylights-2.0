@@ -26,6 +26,26 @@ class Play:
         return f"Play({self.t}, {self.period} {self.clock}, {self.type}, {self.text[:30]!r})"
 
 
+def _int(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def situation(s, us_id, them_id):
+    """Football's down and distance, from the scoreboard: {"pos": "us" | "them" | None (who has the ball),
+    "down": 1-4 or None, "distance": yards to go, "yard": the ball's spot (0-100), "text": "3rd & 2 at CIN 45"}.
+    None when ESPN gives no situation (other sports, between plays at times, before and after the game)."""
+    if not isinstance(s, dict) or "down" not in s:
+        return None
+    pos = str(s.get("possession") or "")
+    return {"pos": "us" if pos and pos == str(us_id) else "them" if pos and pos == str(them_id) else None,
+            "down": _int(s.get("down")) if (_int(s.get("down")) or 0) in (1, 2, 3, 4) else None,
+            "distance": _int(s.get("distance")), "yard": _int(s.get("yardLine")),
+            "text": str(s.get("downDistanceText") or s.get("shortDownDistanceText") or "")}
+
+
 class League:
     id = "?"
     name = "?"
@@ -45,6 +65,7 @@ class League:
     opp_length = {}            # kind -> shorter length for opponent scores
     after_play = {}            # kind -> seconds from the play's wallclock until the score is visible on TV
     test_buttons = []          # [(kind, label)] for the phone page
+    default_shows = {}         # kind -> the built-in celebration it gets until you choose (else by its size)
     has_flags = False          # flag_kind() spots penalty / challenge flags in the play-by-play
 
     def __init__(self):
@@ -161,6 +182,7 @@ class League:
                     "won": comp[key].get("winner") if st.get("completed") else None,
                     # live games: the latest play, straight away (baseball uses it to spot home runs)
                     "last_play": ((c.get("situation") or {}).get("lastPlay") or {}).get("text", ""),
+                    "situation": situation(c.get("situation"), comp[key]["team"].get("id"), opp["team"].get("id")),
                 })
         return games
 

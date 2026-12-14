@@ -259,12 +259,16 @@ class TestBrowserCopy(unittest.TestCase):
              {"start": 6.2, "dur": 2.8, "fx": "sparkle", "rate": 0.5, "c2": "#101010", "b2": 0.1}],
              "flash": [{"start": 0.5, "dur": 4, "fx": "chase", "dir": "back", "rate": 2}],
              "light.tree_top": [{"start": 1, "dur": 3, "fx": "sparkle", "rate": 0.4}, {"start": 4, "dur": 2, "fx": "chase", "rate": 0.6}],
-             "light.Bad": [{"start": 0, "dur": 1}], "switch.goal_lamp": []}}]
+             "light.Bad": [{"start": 0, "dur": 1}], "switch.goal_lamp": []}},
+            {"id": "as_was", "length": 6, "end": "hold", "back": 7.25, "lanes": {
+             "team": [{"start": 0, "dur": 3, "fx": "fade", "c1": "current", "c2": "#ff0000", "b1": 0.2, "ease": 0.5},
+                      {"start": 3, "dur": 3, "fx": "chase", "c2": "current", "rate": 1}],
+             "flash": [{"start": 0, "dur": 4, "fx": "sparkle", "c2": "CURRENT", "rate": 0.5}, {"start": 4, "dur": 2, "fx": "dance", "c1": "current"}]}}]
         sample = Config(Path(tempfile.mkdtemp()) / "config.json")
         sample.data["map"] = json.loads((here / "map_sample.json").read_text())
         rank = lightmap.order(sample)
         self.assertEqual(sorted(rank, key=rank.get), js.pop("__map_order__"))   # the same order lights play in
-        norm = lambda cmds: [dict(c, rgb=list(c["rgb"]) if c["rgb"] else None) for c in cmds]
+        norm = lambda cmds: [dict(c, rgb=list(c["rgb"]) if isinstance(c["rgb"], tuple) else c["rgb"]) for c in cmds]
         for s in cases:
             py = shows.compile(s, PAL, 40 if s.get("loop") else None, loop={"team", "r_tree01"},
                                sizes={"team": 5, "flash": 3, "r_tree01": 4, "light.tree_top": 1})
@@ -273,7 +277,7 @@ class TestBrowserCopy(unittest.TestCase):
             for lane, cmds in py["lanes"].items():
                 self.assertEqual(norm(cmds), want["lanes"][lane], (s["id"], lane))
             self.assertEqual(py["ends"], want["ends"], s["id"])
-            for k in ("length", "end"):
+            for k in ("length", "end", "back"):
                 self.assertEqual(py[k], want[k], (s["id"], k))
 
 

@@ -185,6 +185,7 @@ teams have hand-tuned colours in `colors.py`. Pull requests that tune more teams
 | Two-point / safety | Pulse | 4 s (3 s) | Glow |
 | Kickoff / puck drop / tip-off / first pitch | Ball climbs the tree, burst, spinning stripes | 10 s | Sunrise |
 | Penalty / challenge flag | The flag drops and waves | 5 s / 7 s | Flag wave |
+| Football: first down (ours) | Gentle pulse | 4 s | Chains |
 | Hockey goal | Red goal lamp spins round, then a team-colour strobe | 15 s (10 s) | Swell |
 | Soccer goal | Touchdown burst | 15 s (10 s) | Swell |
 | Basketball: lead change | Field-goal pulses | 6 s (5 s) | Glow |
@@ -196,6 +197,14 @@ teams have hand-tuned colours in `colors.py`. Pull requests that tune more teams
 | Their score (if on) | The same as ours, in their colours | as above | Glow |
 | Win | Victory spiral with sparkles | 2 min (10 s if short) | Victory, repeated |
 | Loss | Fade out | 8 s | Fade out |
+
+**First downs** come from the scoreboard's down and distance, read every few seconds with the score. It's
+a first down when your team has the ball before and after, nobody scored, and either the down goes back
+to 1st from a later down, or it's 1st down again with a fresh distance (a long gain on first down, or a
+penalty that gives a new set). A penalty that keeps the same set changes the distance by exactly the
+yards it moves the ball (1st & 20 after holding, 1st & 5 after offside), so it doesn't count; nor do
+interceptions, fumbles, punts and kickoffs. It's timed to the TV the same way a score is. On by default;
+**Teams > Every game > First downs** turns it off.
 
 ### Celebrations on Home Assistant lights
 
@@ -216,9 +225,12 @@ commands that use the bulb's own `transition`, so the bulb fades smoothly by its
 | Dark | Fade off |
 
 Commands to the same lights are always at least 0.3 s apart. Colours are the team's primary and
-secondary (the flag's colour for flags), white, or any colour you pick. After a celebration the team
-lights blend back into team colours over 1.5 s (or stay as they ended, for the loss), and flash lights
-that were on go back exactly as they were.
+secondary (the flag's colour for flags), white, any colour you pick, or **Current**: each light as it was
+when the celebration began, with its own brightness (a team light's is the team look). So a fade can start
+from how the lights are, and a chase can leave each light as it found it. After a celebration the team
+lights blend back into team colours (or stay as they ended, for the loss), and flash lights that were on
+go back exactly as they were, over the celebration's **Fade back over** time (1.5 s unless you change it,
+up to 30 s).
 
 **Celebrations** in the sidebar picks one for each moment and opens any of them in the timeline editor:
 drag blocks to move them, drag their edges to resize, double-click a lane to add one, preview it on

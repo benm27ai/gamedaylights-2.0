@@ -22,7 +22,12 @@ on port **8471**; make sure nothing else on the host uses that port.
 Each picked light has a **role**. **Team colours** and **Flash on scores** are built in; the **Roles**
 button on the Lights page adds your own, like Tree or TV strip, and each one gets its own lane on the
 Celebrations timeline. Each light has a row there too, so one lamp can do something different, and the
-**Chase** and **Sparkle** blocks move from light to light in the order they sit on your map.
+**Chase** and **Sparkle** blocks move from light to light in the order they sit on your map. A block's
+colour can be **Current** (each light as it was when the celebration began), and each celebration sets
+how long the lights take to fade back at the end.
+
+Football teams get a short, calm celebration on each of their first downs (**Chains**). Change it on the
+Celebrations page, or turn first downs off in **Teams > Every game**.
 
 Groups are hidden in the light picker by default, so no bulb is driven twice (once on its own and once
 through a group); turn on **Groups** to pick them. Switches (a plug with a goal lamp on it, say) are

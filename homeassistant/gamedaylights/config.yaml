@@ -1,5 +1,5 @@
 name: GamedayLights
-version: "2.0.0b5"   # must match gamedaylights.__version__ (the image tag pulled from GHCR)
+version: "2.0.0b6"   # must match gamedaylights.__version__ (the image tag pulled from GHCR)
 # Test builds are 2.0.0b3, 2.0.0b4 ... and the release is plain 2.0.0: Home Assistant ranks
 # 2.0.0b1 < 2.0.0b2 < 2.0.0. No hyphenated suffixes (-dev, -dev.2): its update button doesn't count
 # 2.0.0-dev.2 as newer than 2.0.0-dev. Bump this for every build you want Home Assistant to offer.

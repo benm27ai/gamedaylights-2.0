@@ -158,6 +158,72 @@ def play_script(lg, seconds=7.8):   # full time + 5 s before the final effect
     return played
 
 
+def downs(us, them, pos, down, dist, yard, last_play="", state="in"):
+    """A football scoreboard poll with its down and distance (pos: who has the ball)."""
+    g = game(us, them, state=state, last_play=last_play)
+    g["situation"] = {"pos": pos, "down": down, "distance": dist, "yard": yard, "text": f"{down} & {dist}"}
+    return g
+
+
+class TestFirstDowns(unittest.TestCase):
+    def firsts(self, polls):
+        return [e for e in run(NFL(), polls) if e[1] == "first"]
+
+    def test_a_conversion_and_a_long_gain_on_first_down(self):
+        self.assertEqual(self.firsts([
+            downs(0, 0, "us", 1, 10, 25), downs(0, 0, "us", 2, 4, 31), downs(0, 0, "us", 3, 1, 34),
+            downs(0, 0, "us", 1, 10, 37),     # 3rd & 1, converted
+            downs(0, 0, "us", 1, 10, 37),     # (the same, polled again: once only)
+            downs(0, 0, "us", 1, 10, 52),     # 15 yards on 1st & 10: another one
+            downs(0, 0, "us", 2, 3, 59), game(0, 0), downs(0, 0, "us", 1, 10, 64),   # a poll without downs between
+            downs(0, 0, "us", 1, 10, 69),     # defensive holding: 5 yards and a new set
+        ]), [("us", "first", 0)] * 4)
+
+    def test_penalties(self):
+        self.assertEqual(self.firsts([
+            downs(0, 0, "us", 1, 10, 25), downs(0, 0, "us", 1, 20, 15),   # holding: 1st & 20, not a first down
+            downs(0, 0, "us", 1, 10, 30),                                  # ...then 15 yards: a new set
+            downs(0, 0, "us", 1, 5, 35),                                   # offside on them: 1st & 5, not yet
+            downs(0, 0, "us", 1, 10, 30),                                  # false start: 1st & 10 again, not one
+        ]), [("us", "first", 0)])
+
+    def test_not_theirs_a_new_drive_or_a_turnover(self):
+        self.assertEqual(self.firsts([
+            downs(0, 0, "them", 3, 2, 40), downs(0, 0, "them", 1, 10, 45),   # their first down
+            downs(0, 0, "them", 4, 6, 50), downs(0, 0, "us", 1, 10, 20, "K.Huber punts 45 yards"),   # our new drive
+            downs(0, 0, "us", 3, 8, 22), downs(0, 0, "us", 1, 10, 60, "J.Burrow pass INTERCEPTED by X"),
+        ]), [])
+
+    def test_not_a_score_or_a_stale_reading(self):
+        self.assertEqual(run(NFL(), [downs(0, 0, "us", 3, 5, 90), downs(6, 0, "us", 1, 10, 65)]),
+                         [("us", "td", 6)])   # a touchdown: the score's celebration only
+        lg, memo = NFL(), {}
+        lg.detect(game(0, 0), downs(0, 0, "us", 3, 2, 40), memo)
+        memo["downs"]["at"] -= 200   # minutes without a reading: we can't tell what we missed
+        self.assertEqual(lg.detect(game(0, 0), downs(0, 0, "us", 1, 10, 45), memo), [])
+
+    def test_scoreboard_situation(self):
+        from unittest import mock
+        from gamedaylights.leagues import espn
+        board = {"events": [{"id": "e1", "date": "2026-12-14T01:15Z", "competitions": [{
+            "status": {"type": {"state": "in"}, "period": 2, "clock": 431},
+            "situation": {"down": 3, "distance": 2, "yardLine": 45, "possession": "4", "downDistanceText": "3rd & 2 at CIN 45",
+                          "lastPlay": {"text": "J.Chase pass short right for 8 yards"}},
+            "competitors": [{"score": "7", "team": {"id": "4", "abbreviation": "CIN"}},
+                            {"score": "3", "team": {"id": "33", "abbreviation": "BAL"}}]}]}]}
+        lg = NFL()
+        with mock.patch.object(espn, "http_json", side_effect=lambda url, **k: board if "scoreboard" in url else {}):
+            g = lg.scoreboard(["nfl:CIN"])[0]
+        self.assertEqual(g["situation"], {"pos": "us", "down": 3, "distance": 2, "yard": 45, "text": "3rd & 2 at CIN 45"})
+        self.assertIsNone(espn.situation(None, "4", "33"))
+        self.assertIsNone(espn.situation({"down": -1, "possession": ""}, "4", "33")["down"])   # between plays
+
+    def test_it_has_a_calm_default(self):
+        from gamedaylights import shows
+        self.assertEqual(shows.default_for(NFL(), "first"), "chains")
+        self.assertIn(("first", "First down"), NCAAF().test_buttons)
+
+
 class TestKeyClash(unittest.TestCase):
     def test_shared_abbreviation_gets_unique_keys(self):
         from unittest import mock

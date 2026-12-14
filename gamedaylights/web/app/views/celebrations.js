@@ -409,7 +409,7 @@ export function render(root, {params, go}) {
     }
     let cached = null;
     function seek(at) {
-      t = clamp(at, 0, Math.max(show.length + 1.6, 0));
+      t = clamp(at, 0, Math.max(show.length + show.back + 0.1, 0));
       cached = plan();
       painted = null;
       paintStage();
@@ -475,7 +475,7 @@ export function render(root, {params, go}) {
       const t0 = performance.now() - t * 1000;
       const tick = () => {
         t = (performance.now() - t0) / 1000;
-        if (t > show.length + (show.end === 'team' ? 1.6 : 0.2)) { stop(); seek(0); return; }
+        if (t > show.length + show.back + 0.1) { stop(); seek(0); return; }   // (through the fade back)
         paintStage(); paintHead();
         playing.raf = requestAnimationFrame(tick);
       };
@@ -726,7 +726,7 @@ export function render(root, {params, go}) {
       snapshot();
       const base = {glow: {c1: 'secondary', b1: 1, ease: 0.8}, breathe: {c1: 'secondary', c2: 'primary', b1: 1, b2: 0.5, rate: 2.4},
         dance: {c1: 'secondary', c2: 'primary', b1: 1, rate: 1.6}, fade: {c1: 'secondary', c2: 'primary', b1: 1, b2: 1, ease: 0.6},
-        chase: {c1: 'white', c2: 'primary', b1: 1, b2: 0.25, rate: 2, dir: 'fwd'}, sparkle: {c1: 'white', c2: 'primary', b1: 1, b2: 0.35, rate: 0.6, ease: 0.8},
+        chase: {c1: 'white', c2: 'current', b1: 1, b2: 0.25, rate: 2, dir: 'fwd'}, sparkle: {c1: 'white', c2: 'current', b1: 1, b2: 0.35, rate: 0.6, ease: 0.8},
         flash: {c1: 'secondary', c2: 'primary', b1: 1, b2: 0.6, rate: 1}, dark: {ease: 0.8}}[fx];
       const c = S.cleanClip({...base, fx, start: at, dur: Math.min(fx === 'dark' ? 1 : fx === 'glow' ? 2 : 4, room)});
       list.push(c);
@@ -778,15 +778,17 @@ export function render(root, {params, go}) {
       const p = pal();
       const custom = /^#/.test(value);
       const chip = (v, text, hex) => h('button', {type: 'button', class: 'cb-col', 'aria-pressed': String(value === v), onClick: () => { snapshot(); onSet(v); }},
-        h('i', {style: {background: hex}}), text);
+        h('i', {class: hex ? null : 'cb-col-cur', style: hex ? {background: hex} : null}), text);
       let snapped = false;
       const picker = h('input', {type: 'color', value: custom ? value : '#ff7a1a', 'aria-label': 'Custom colour',
         onInput: (e) => { if (!snapped) { snapshot(); snapped = true; } onSet(e.target.value, false); },
         onChange: (e) => { snapped = false; onSet(e.target.value); }});
       return h('div', {class: 'cb-field'}, h('label', null, label),
         h('div', {class: 'cb-cols'},
+          chip('current', 'Current', null),
           chip('primary', 'Primary', p.primary), chip('secondary', 'Secondary', p.secondary), chip('white', 'White', rgbToHex(S.WHITE)),
-          h('label', {class: 'cb-col', 'aria-pressed': String(custom)}, h('i', {style: {background: custom ? value : 'conic-gradient(#ff5a5a, #ffd75a, #5aff8c, #5ac8ff, #a05aff, #ff5a5a)'}}), 'Custom', picker)));
+          h('label', {class: 'cb-col', 'aria-pressed': String(custom)}, h('i', {style: {background: custom ? value : 'conic-gradient(#ff5a5a, #ffd75a, #5aff8c, #5ac8ff, #a05aff, #ff5a5a)'}}), 'Custom', picker)),
+        value === 'current' ? h('span', {class: 'hint'}, 'Each light as it was when the celebration began: its own colour and brightness. Team lights: the team look.') : null);
     }
 
     function drawInspector() {
@@ -818,9 +820,9 @@ export function render(root, {params, go}) {
             ? `On one light, a ${fxName(c.fx).toLowerCase()} is a pulse. Put it on a role’s row to move through the room.`
             : S.FX.find((x) => x.id === c.fx).hint),
           f.c1 ? colourField(f.c1, c.c1, set('c1')) : null,
-          f.b1 ? slider(f.b1, c.b1, 0.05, 1, 0.05, (v) => `${Math.round(v * 100)}%`, set('b1')) : null,
+          f.b1 && (c.c1 !== 'current' || c.fx === 'dance') ? slider(f.b1, c.b1, 0.05, 1, 0.05, (v) => `${Math.round(v * 100)}%`, set('b1')) : null,
           f.c2 ? colourField(f.c2, c.c2, set('c2')) : null,
-          f.b2 ? slider(f.b2, c.b2, 0, 1, 0.05, (v) => `${Math.round(v * 100)}%`, set('b2')) : null,
+          f.b2 && c.c2 !== 'current' ? slider(f.b2, c.b2, 0, 1, 0.05, (v) => `${Math.round(v * 100)}%`, set('b2')) : null,
           f.rate ? slider(f.rate, c.rate, S.MIN_RATE[c.fx], c.fx === 'flash' || c.fx === 'sparkle' ? 4 : 8, 0.1, secs, set('rate')) : null,
           f.dir ? h('div', {class: 'cb-field'}, h('label', null, f.dir),
             seg([['fwd', 'Forwards'], ['back', 'Backwards'], ['bounce', 'Back and forth']], c.dir, (v) => { snapshot(); set('dir')(v); }, 'seg-sm'),
@@ -850,7 +852,12 @@ export function render(root, {params, go}) {
           h('div', {class: 'cb-field'}, h('label', null, 'How long'), h('div', {class: 'cb-nums'},
             numBox('Lasts', show.length, (v) => { show.length = clamp(v, Math.max(1, ...ends()), S.MAX_LENGTH); }))),
           h('div', {class: 'cb-field'}, h('label', null, 'When it ends'),
-            seg([['team', 'Back to team colours'], ['hold', 'Stay as it ends']], show.end, (v) => { snapshot(); show.end = v; commit(); }, 'seg-sm')),
+            seg([['team', 'Back to how they were'], ['hold', 'Stay as it ends']], show.end, (v) => { snapshot(); show.end = v; commit(); }, 'seg-sm'),
+            h('span', {class: 'hint'}, show.end === 'team'
+              ? 'Team lights blend back to the team look; the rest go back to exactly how they were.'
+              : 'Team lights stay as the celebration ends, until the next one. The rest still go back to how they were.')),
+          slider('Fade back over', show.back, 0, S.MAX_BACK, 0.5, (v) => (v ? secs(v) : 'At once'),
+            (v, done) => { show.back = v; if (done) commit(); else touch(); }),
           h('div', {class: 'cb-field'}, toggle(show.loop, (v) => { snapshot(); show.loop = v; commit(); }, 'Repeat it',
             'For the win: keeps going for as long as the win celebration lasts (two minutes, or ten seconds).')),
           h('div', {class: 'cb-field'}, h('label', null, 'Plays for'),
