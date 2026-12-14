@@ -648,21 +648,24 @@
 .cb-sec-them.none .cb-moment .cb-m-text b { color: var(--text-2); }
 .cb-sec-them.none .cb-moment > :is(.cb-m-mini, .select, .cb-lights, .cb-m-edit, .cb-m-try):is(:hover, :focus-visible, :focus-within) { opacity: 1; }
 
-/* their scores: whose games they play in */
-.cb-teams { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; min-width: 0; }
-.cb-teams-label { margin-right: 2px; }
-.cb-team { display: inline-flex; align-items: center; gap: 7px; max-width: 220px; height: 30px; padding: 0 6px 0 8px; border: 0; border-radius: 999px;
-  background: var(--surface-3); color: var(--text-3); font: inherit; font-size: 12.5px; font-weight: 560; cursor: pointer;
-  box-shadow: inset 0 0 0 1px var(--line); transition: background var(--t), color var(--t), box-shadow var(--t); }
-.cb-team:hover { color: var(--text-2); box-shadow: inset 0 0 0 1px var(--line-3); }
-.cb-team:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.cb-team[aria-pressed="true"] { color: var(--text); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
-.cb-team:disabled { cursor: not-allowed; opacity: .55; }
-.cb-team-pal { flex: none; display: flex; width: 14px; height: 14px; border-radius: 50%; overflow: hidden; transform: rotate(-35deg); filter: saturate(.35) brightness(.8); transition: filter var(--t); }
-.cb-team-pal i { flex: 1; }
-.cb-team[aria-pressed="true"] .cb-team-pal { filter: none; }
-.cb-team-state { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--surface-4); color: var(--text-3); }
-.cb-team[aria-pressed="true"] .cb-team-state { background: var(--accent); color: var(--accent-ink); }
+/* a sport's own switch, and its other two: their scores, and how long the win runs */
+.cb-sport-side { flex: none; display: grid; justify-items: end; gap: 6px; }
+.cb-sport-switch { gap: 10px; height: 34px; padding: 0 14px 0 10px; border-radius: 999px; background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--line);
+  transition: background var(--t), box-shadow var(--t); }
+.cb-sport-switch:has(input:checked) { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.cb-sport-switch .text { min-width: 24px; font-size: 13px; font-weight: 600; color: var(--text); }
+.cb-sport-off { display: flex; align-items: flex-start; gap: 10px; margin: 0 var(--pad) 16px; padding: 11px 14px; border-radius: 12px;
+  background: var(--warn-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 25%, transparent); color: var(--text-2); font-size: 13px; line-height: 1.5; }
+.cb-sport-off:empty { display: none; }
+.cb-sport-off svg { flex: none; margin-top: 2px; color: var(--warn); }
+.cb-sport-off b { color: var(--text); font-weight: 600; }
+.cb-sport :is(.cb-m-head, .cb-sec) { transition: opacity var(--t); }
+.cb-sport.sport-off :is(.cb-m-head, .cb-sec) { opacity: .5; }
+.cb-sport.sport-off .cb-sec:focus-within { opacity: 1; }
+.cb-them-switch { flex: none; gap: 10px; }
+.cb-them-switch .text { min-width: 24px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.cb-win-len { justify-self: start; margin-top: 6px; }
+.cb-tab.off .cb-tab-n { background: var(--warn-soft); color: var(--warn); }
 
 /* who has the ball (football) */
 .cb-ball .cb-m-text { grid-column: 2 / 5; }
@@ -676,11 +679,12 @@
 .cb-fill > span { flex: 1; }
 .cb-fill > span + span { box-shadow: 0 -1px 0 rgba(0, 0, 0, .45); }
 
-/* "During the game", at the top of Every game */
+/* team colours during the game, at the top of each sport */
 .cb-look { background: linear-gradient(90deg, var(--accent-soft), transparent 60%); }
 .cb-look.off { background: none; }
 .cb-look .cb-m-text { grid-column: 2 / 5; }
 .cb-look .cb-m-sub { white-space: normal; line-height: 1.45; }
+.cb-look .cb-m-text b { white-space: normal; }
 .cb-look-who { grid-column: 5 / -1; justify-self: end; color: var(--text-2); }
 
 /* who does what: your lights, role by role */
@@ -958,7 +962,8 @@ span.cb-fold { cursor: default; }
   .cb-ball > span:empty { display: none; }
   .cb-sec-head { flex-wrap: wrap; padding-top: 14px; }
   .cb-sec-titles { flex-basis: calc(100% - 48px); }
-  .cb-teams { justify-content: flex-start; padding-left: 40px; }
+  .cb-them-switch { margin-left: 44px; }
+  .cb-sport-side { width: 100%; grid-auto-flow: column; justify-content: space-between; align-items: center; margin-top: 8px; }
   .cb-sec-note { padding-left: var(--pad); }
   .cb-look .cb-m-text { grid-area: text; grid-column: auto; }
   .cb-look-who { grid-area: who; grid-column: auto; justify-self: start; margin-left: -10px; }

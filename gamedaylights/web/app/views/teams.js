@@ -1,13 +1,12 @@
-// Teams: the teams the lights follow (in priority order, each with its own settings), and a browser to
-// add more from any league ESPN covers.
+// Teams: the teams the lights follow (in priority order, each with how you watch it), and a browser to add
+// more from any league ESPN covers. What the lights do in their games is set sport by sport on Celebrations.
 
 import {h, icon, mount, plural, debounce} from '../dom.js';
-import {api, act, toast} from '../api.js';
-import {plate, seg, toggle, setting, check, empty, options} from '../components.js';
+import {api, toast} from '../api.js';
+import {plate, setting, check, empty} from '../components.js';
 import {teamTint} from '../color.js';
 import {store, team, loadLeague, loadConfig, refreshStatus, ensureTeams, leagueName} from '../store.js';
 
-const MODES = {all: 'Team colours all game', wins: 'Just the win'};
 const SPORT_ORDER = ['Football', 'Hockey', 'Basketball', 'Baseball', 'Soccer'];
 
 export function render(root, {embedded} = {}) {
@@ -26,7 +25,15 @@ export function render(root, {embedded} = {}) {
     h('div', {class: 'tm-layout'}, h('div', {class: 'stack'}, mine, embedded ? null : every), browse)));
 
   const keys = () => cfg?.teams || [];
-  const settingsOf = (k) => ({mode: 'all', devices: null, watch: null, win: 'full', ...(cfg.team_settings?.[k] || {})});
+  const settingsOf = (k) => ({devices: null, watch: null, ...(cfg.team_settings?.[k] || {})});
+  const sportOf = (k) => (cfg.leagues || []).find((l) => l.id === k.split(':')[0])?.sport || leagueName(k.split(':')[0]);
+  const sportSettings = (name) => {
+    const s = cfg.sports?.[name.toLowerCase()] || {};
+    return {on: s.on !== false, look: s.look ?? cfg.game_look ?? true, opp: s.opp ?? cfg.celebrate_opp ?? true, win: s.win || 'full'};
+  };
+  // opens Celebrations on this sport's tab
+  const toSport = (name, label = `${name} celebrations`) => h('a', {class: 'btn btn-sm', href: '#/celebrations',
+    onClick: () => localStorage.setItem('gdl.cb.tab', name)}, label, icon('arrowRight', 14));
   const delayOf = (k) => {
     const d = cfg.delay || {};
     return d[k] ?? d[k.split(':')[0]] ?? d.default ?? 40;
@@ -34,7 +41,7 @@ export function render(root, {embedded} = {}) {
 
   async function setTeams(list) {
     cfg.teams = list;
-    drawMine(); drawBrowseGrid();
+    drawMine(); drawBrowseGrid(); if (!embedded) drawEvery();
     try {
       await api('teams', {teams: list});
       await ensureTeams(list);
@@ -82,7 +89,9 @@ export function render(root, {embedded} = {}) {
       next.splice(i + d, 0, key);
       setTeams(next);
     };
-    const summary = [leagueName(lg), MODES[s.mode], watchLabel ? `${watchLabel}, ${Math.round(delayOf(key))} s` : null].filter(Boolean);
+    const off = !sportSettings(sportOf(key)).on;
+    const summary = [leagueName(lg), off ? `Lights off for ${sportOf(key).toLowerCase()}` : null,
+      watchLabel ? `${watchLabel}, ${Math.round(delayOf(key))} s` : null].filter(Boolean);
     return h('li', {class: ['tm-item', isOpen && 'open'], style: {'--tc': teamTint(t.color, t.alt)}},
       h('div', {class: 'tm-row'},
         h('span', {class: 'tm-rank num'}, i + 1),
@@ -105,14 +114,6 @@ export function render(root, {embedded} = {}) {
     const chosen = new Set(s.devices || dev.map((d) => d.id));
     const devName = (d) => d.name || {homeassistant: 'Home Assistant', twinkly: 'Twinkly', preview: 'Preview'}[d.type] || d.type;
     return h('div', {class: 'tm-detail'},
-      h('div', {class: 'tm-field'},
-        h('div', {class: 'label'}, 'On game day'),
-        options([
-          {value: 'all', title: 'Team colours all game', hint: 'Lights in their colours from kickoff, and a show on every score.'},
-          {value: 'wins', title: 'Just the win', hint: 'Lights left alone during the game, then a celebration if they win.'},
-        ], s.mode, (v) => setTeam(key, {mode: v}))),
-      setting('Win celebration', 'How long the victory show runs.',
-        seg([['full', 'Full, 2 min'], ['short', 'Short, 10 s']], s.win, (v) => setTeam(key, {win: v}), 'seg-sm')),
       setting('How you watch them', s.watch ? `Their TV delay: ${Math.round(delayOf(key))} s. Snap! taps fine-tune it.` : 'Same as your TV setting, unless they’re on another channel or app.',
         h('select', {class: 'select', 'aria-label': `How you watch ${t.name}`, onChange: (e) => setTeam(key, {watch: e.target.value || null})},
           h('option', {value: '', selected: !s.watch}, 'Same as everything'),
@@ -129,24 +130,26 @@ export function render(root, {embedded} = {}) {
           h('span', null, devName(d)),
           h('span', {class: 'faint xs'}, d.type === 'homeassistant' ? 'your picked lights' : d.host || ''))))) : null,
       h('div', {class: 'tm-detail-foot'},
-        h('button', {class: 'btn btn-ghost btn-sm', onClick: () => act('play', {league: key.split(':')[0], kind: 'win'}).then(refreshStatus)}, icon('trophy', 15), 'Try the win show'),
+        toSport(sportOf(key)),
         h('span', {class: 'spacer'}),
         h('button', {class: 'btn btn-ghost btn-sm btn-danger', onClick: () => { open = null; setTeams(keys().filter((k) => k !== key)); }}, icon('trash', 15), 'Remove')));
   }
 
-  // ---------------------------------------------------------------- every game
+  // ---------------------------------------------------------------- what the lights do
+  // A pointer to Celebrations, a line per sport you follow: what its games do, set there for the whole sport.
   function drawEvery() {
-    const save = (k) => async (v) => {
-      cfg[k] = v;
-      try { await api('settings', {[k]: v}); } catch (e) { toast(e.message, 'bad'); }
-    };
+    const names = [...new Set(keys().map(sportOf))];
     mount(every,
-      h('div', {class: 'panel-head'}, h('div', {class: 'h2'}, 'Every game')),
+      h('div', {class: 'panel-head'}, h('div', {class: 'h2'}, 'In their games')),
       h('div', {class: 'panel-body'},
-        setting('Their scores', 'When the other team scores: which kinds of score play, and in which of your teams’ games, is on the Celebrations page.',
-          h('a', {class: 'btn btn-sm', href: '#/celebrations'}, 'Celebrations', icon('arrowRight', 14))),
-        setting('Flags and challenges', 'Football: a yellow flash for a penalty flag, red for a coach’s challenge.', toggle(cfg.flags, save('flags'))),
-        setting('First downs', 'Football: a short, calm wave each time your team moves the chains. Change it on the Celebrations page.', toggle(cfg.first_downs, save('first_downs')))));
+        h('p', {class: 'hint tm-every-hint'}, 'What the lights do is set sport by sport on the Celebrations page, the same for every team you follow in it.'),
+        names.length ? names.map((n) => {
+          const sp = sportSettings(n);
+          const what = !sp.on ? 'Off: the lights stay as they are'
+            : [sp.look ? 'Team colours all game' : 'Just the celebrations', sp.opp ? 'their scores too' : 'not their scores',
+              sp.win === 'short' ? 'a short win' : null].filter(Boolean).join(', ');
+          return setting(n, what, toSport(n, 'Change'));
+        }) : h('a', {class: 'btn btn-sm', href: '#/celebrations'}, 'Celebrations', icon('arrowRight', 14))));
   }
 
   // ---------------------------------------------------------------- browse

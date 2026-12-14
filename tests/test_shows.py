@@ -243,7 +243,8 @@ class TestShows(unittest.TestCase):
         self.assertEqual(shows.default_for(nhl, "opp_goal"), "glow")
         self.assertEqual(LEAGUES["nba"].effect("opp_lead").label, "They take the lead")
         self.assertEqual(LEAGUES["nba"].effect("opp_run").label, "Their big run")
-        self.assertEqual(shows.moment_key(nhl, "win_short"), "win")
+        self.assertEqual(shows.moment_key(nhl, "win_short"), "hockey:win")   # each sport's own win and loss
+        self.assertEqual(shows.moment_key(nfl, "loss"), "football:loss")
         self.assertEqual(shows.default_for(nfl, "td"), "swell")
         self.assertEqual(shows.default_for(nfl, "fg"), "glow")
         self.assertEqual(shows.default_for(nfl, "pat"), "nod")
@@ -258,8 +259,9 @@ class TestShows(unittest.TestCase):
             cfg = Config(Path(tmp) / "config.json")
             cfg["teams"] = ["nhl:SEA"]
             keys = [m["key"] for m in shows.moments(cfg)]
-            self.assertEqual(keys, ["hockey:puckdrop", "hockey:goal", "hockey:opp_goal", "win", "loss"])
-            self.assertEqual([m["side"] for m in shows.moments(cfg)], ["game", "us", "them", "us", "us"])
+            self.assertEqual(keys, ["hockey:puckdrop", "hockey:goal", "hockey:opp_goal", "hockey:win", "hockey:loss"])
+            self.assertEqual([m["side"] for m in shows.moments(cfg)], ["game", "us", "them", "end", "end"])
+            self.assertEqual([m["label"] for m in shows.moments(cfg)][-2:], ["Win", "Loss"])
             nhl = LEAGUES["nhl"]
             self.assertEqual(shows.for_event(cfg, nhl, "goal")["id"], "swell")
             mine = shows.save(cfg, dict(shows.find(cfg, "swell"), name="Kraken goal"))
@@ -281,15 +283,17 @@ class TestShows(unittest.TestCase):
             side = {s: [m["key"].split(":")[1] for m in ms if m["side"] == s] for s in ("game", "us", "them")}
             self.assertEqual(side, {"game": ["kickoff", "flag", "challenge"], "us": ["td", "fg", "pat", "two", "first"],
                                     "them": ["opp_td", "opp_fg", "opp_pat", "opp_two"]})
-            self.assertEqual(ms[-4]["label"], "Their touchdown")
-            self.assertEqual(ms[-4]["try"], {"league": "nfl", "kind": "opp_td"})
+            self.assertEqual([m["key"] for m in ms if m["side"] == "end"], ["football:win", "football:loss"])
+            td = next(m for m in ms if m["key"] == "football:opp_td")
+            self.assertEqual((td["label"], td["try"]), ("Their touchdown", {"league": "nfl", "kind": "opp_td"}))
 
     def test_their_score_moved_to_each_sport(self):
         """Settings from before: the one "Their score" moment becomes one per sport and kind of score."""
         with tempfile.TemporaryDirectory() as tmp:
             cfg = Config(Path(tmp) / "config.json")
-            cfg.data.update(teams=["nfl:TEN"], celebrations={"opp": "twinkle", "football:td": "lap", "hockey:opp_goal": "nod"},
-                            left_out={"opp": ["light.porch"]}, moments_off=["opp", "football:fg"])
+            cfg.data.update(teams=["nfl:TEN"], celebrations={"opp": "twinkle", "football:td": "lap", "hockey:opp_goal": "nod",
+                                                             "win": "classic"},
+                            left_out={"opp": ["light.porch"]}, moments_off=["opp", "football:fg", "loss"])
             self.assertTrue(shows.migrate(cfg))
             again = Config(Path(tmp) / "config.json")
             self.assertNotIn("opp", again["celebrations"])
@@ -298,22 +302,44 @@ class TestShows(unittest.TestCase):
             self.assertEqual(again["celebrations"]["hockey:opp_goal"], "nod")   # one you'd chosen already stays
             self.assertEqual(again["celebrations"]["football:td"], "lap")
             self.assertEqual(again["left_out"]["baseball:opp_hr"], ["light.porch"])
-            self.assertEqual(again["moments_off"], ["football:fg"])
+            self.assertEqual(again["celebrations"]["hockey:win"], "classic")   # the win and loss: each sport's
+            self.assertEqual(again["moments_off"], ["football:fg"] + [f + ":loss" for f in shows.FAMILIES])
             self.assertEqual(shows.for_event(again, LEAGUES["nfl"], "opp_td")["id"], "twinkle")
             self.assertFalse(shows.migrate(again))   # once
 
-    def test_their_scores_per_team(self):
+    def test_sport_settings(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = Config(Path(tmp) / "config.json")
-            cfg.data["teams"] = ["nfl:TEN", "nfl:BUF"]
-            self.assertTrue(cfg.team("nfl:TEN")["opp"])   # until you say: the old setting for every game
-            cfg.data["celebrate_opp"] = False
-            self.assertFalse(cfg.team("nfl:BUF")["opp"])
-            cfg.data["celebrate_opp"] = True
-            cfg.set_team("nfl:BUF", opp=False)
-            cfg.set_team("nfl:TEN", opp="yes")   # not a bool: ignored
+            cfg.data["teams"] = ["nfl:TEN", "nfl:BUF", "nhl:NSH"]
+            self.assertEqual(shows.sport(cfg, "football"), {"on": True, "look": True, "opp": True, "win": "full"})
+            cfg.data.update(game_look=False, celebrate_opp=False)   # until you say: the old settings for every game
+            self.assertEqual(shows.sport(cfg, LEAGUES["ncaaf"]), {"on": True, "look": False, "opp": False, "win": "full"})
+            shows.set_sport(cfg, "football", on=False, opp=True, win="short", look="yes")   # (not a bool: ignored)
             again = Config(Path(tmp) / "config.json")
-            self.assertEqual((again.team("nfl:TEN")["opp"], again.team("nfl:BUF")["opp"]), (True, False))
+            self.assertEqual(shows.sport(again, "football"), {"on": False, "look": False, "opp": True, "win": "short"})
+            self.assertEqual(shows.sport(again, "hockey")["on"], True)
+            self.assertEqual([(x["key"], x["name"]) for x in shows.sports(again)], [("football", "Football"), ("hockey", "Hockey")])
+            with self.assertRaises(ValueError):
+                shows.set_sport(cfg, "curling", on=False)
+
+    def test_team_settings_move_to_sports(self):
+        """What each team did on game day (before 2.0.0b11) is set per sport now."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Config(Path(tmp) / "config.json")
+            cfg.data.update(teams=["nfl:TEN", "nfl:BUF", "nhl:NSH", "eng.1:ARS"], team_settings={
+                "nfl:TEN": {"mode": "all", "win": "short", "opp": True, "watch": "antenna"},
+                "nfl:BUF": {"mode": "wins", "opp": False},
+                "nhl:NSH": {"mode": "wins", "win": "full", "devices": ["p"]}})
+            self.assertTrue(shows.migrate(cfg))
+            again = Config(Path(tmp) / "config.json")
+            self.assertEqual(shows.sport(again, "football"), {"on": True, "look": True, "opp": True, "win": "short"})
+            self.assertEqual(shows.sport(again, "hockey")["look"], False)   # every hockey team was just the win:
+            ms = {m["key"]: m["on"] for m in shows.moments(again)}
+            self.assertEqual([k for k, on in ms.items() if k.startswith("hockey:") and on], ["hockey:win"])   # so just that
+            self.assertTrue(ms["football:td"] and ms["soccer:goal"])
+            self.assertEqual(again["team_settings"], {"nfl:TEN": {"watch": "antenna"}, "nfl:BUF": {}, "nhl:NSH": {"devices": ["p"]}})
+            self.assertEqual(again.team("nhl:NSH"), {"devices": ["p"], "watch": None})
+            self.assertFalse(shows.migrate(again))
 
     def test_lights_can_sit_a_moment_out(self):
         with tempfile.TemporaryDirectory() as tmp:

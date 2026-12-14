@@ -25,8 +25,8 @@ stay in team colours. Between games, pick an ambient theme, or let the lights da
   on it flashes on scores. Picking a light only lets GamedayLights use it; it never changes the light.
 - **Light roles, set with the celebrations:** **team colours** (the whole game, and the full celebration on
   every score), **flash on scores** (left as it is, and joins in when your team scores if it's on), or roles
-  of your own, like Tree or TV strip, each with its own lane in a celebration. Switch off **During the game**
-  and every light stays as it is until a celebration plays.
+  of your own, like Tree or TV strip, each with its own lane in a celebration. Switch off **Team colours during
+  the game** for a sport and every light stays as it is until a celebration plays.
 - **A map of your house:** rooms from Home Assistant, each light where it really is. It shows what your
   lights are doing now, plays celebrations so you can watch them without the real lights, and sets the
   order lights play in: a dance moves from one light to its neighbour.
@@ -38,9 +38,8 @@ stay in team colours. Between games, pick an ambient theme, or let the lights da
   bedroom sits games out after 10 PM.
 - **Smooth celebrations, and a timeline to make your own:** every change fades on the bulb itself and
   nothing flashes faster than about once a second. Pick a celebration for each moment (touchdown, goal,
-  kickoff, win ...) on a tab for each sport, with your team's scores and theirs set apart (their scores
-  can play in one team's games and not another's), the lights each one uses, and a switch to turn off the
-  ones you don't want; or open one in the
+  kickoff, win ...) on a tab for each sport, with your team's scores and theirs set apart, the lights each one uses, and a
+  switch to turn off the ones you don't want; or open one in the
   timeline editor: drag blocks (glow, breathe, dance, chase, sparkle, fade, flash, dark) on a row for each
   light role and each light, copy them from row to row, pinch to zoom in to a twentieth of a second, turn
   lights off between blocks so light hops from lamp to lamp, start a block from each light's current
@@ -51,8 +50,9 @@ stay in team colours. Between games, pick an ambient theme, or let the lights da
 - **Each sport celebrates its own way:** touchdowns, field goals, (calmly) your first downs, and lights
   that show who has the ball; the goal
   lamp; lead changes, runs and buzzer-beaters (not every basket); runs, home runs and grand slams.
-- **Set per team:** the whole game for one team, just the win for another; which lights each team uses;
-  and its own TV delay for a team you watch a different way.
+- **Set sport by sport:** team colours all game for football, just the goals and the win for hockey, or a
+  whole sport switched off; their scores on or off for the sport; a full or short win. Each team keeps its
+  own TV delay, for a team you watch a different way.
 - **Sounds (optional):** a goal horn, whistle or fanfare on your Home Assistant speakers, timed with the
   lights; or upload your team's own song.
 - **A music visualizer between games:** from AirPlay or your phone's microphone. [Music guide →](docs/music.md)
