@@ -32,11 +32,15 @@ its row has no block, so light can hop from lamp to lamp; a row with no blocks a
 alone. Drag a block onto another row to copy it (Alt or Option moves it), and pinch, or Ctrl/⌘ + scroll,
 to zoom the timeline.
 
-A **Who has the ball** role (football) shows your colours while your team has the ball and the other
-team's while they do.
+**Who has the ball** (football) shows your colours while your team has the ball and the other team's while
+they do: tick the lights that show it in the row at the top of the Celebrations page's Football tab.
 
 The **Celebrations** page has a tab for each sport you follow, then **Every game**, **Lights** and the
-**Library**. Each moment has a switch: off, nothing plays for it and the lights carry on as they were.
+**Library**. A sport's tab has **The game** (kickoff, flags, who has the ball), **Your team** and **Their
+team**: each kind of score of theirs has its own celebration, lights and switch, and a switch for each of
+your teams says whose games their scores play in (on for the Titans, off for the Bills, say). Each moment
+has a switch: off, nothing plays for it and the lights carry on as they were, and its **Lights** button
+picks which lights join in.
 **During the game**, at the top of Every game, is the game-long look: on, team-colour lights wear your
 team's colours from an hour before the start to the end; off, every light stays as it is until a
 celebration plays.

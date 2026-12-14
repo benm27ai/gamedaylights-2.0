@@ -194,7 +194,7 @@ teams have hand-tuned colours in `colors.py`. Pull requests that tune more teams
 | Baseball: run | Field-goal pulses | 6 s (5 s) | Glow |
 | Baseball: home run | Ball climbs the tree, then a burst | 10 s (8 s) | Swell |
 | Baseball: grand slam | Touchdown burst | 15 s (12 s) | Swell |
-| Their score (if on) | The same as ours, in their colours | as above | Glow |
+| Their scores (if on for that game) | The same as ours, in their colours | as above | Glow for a big one, Nod for the rest |
 | Win | Victory spiral with sparkles | 2 min (10 s if short) | Victory, repeated |
 | Loss | Fade out | 8 s | Fade out |
 
@@ -211,7 +211,20 @@ interceptions, fumbles, punts and kickoffs. It's timed to the TV the same way a 
 has it, timed to the TV like a score. A reading without a team on the ball (between plays, at times)
 changes nothing. These lights are team-colour lights otherwise: in a celebration they play like a
 team-colour role, then go back to whose ball it is. At kickoff they start in your colours, and at the end
-of the game they go back with the rest.
+of the game they go back with the rest. Pick them in the **Who has the ball** row at the top of the
+Celebrations page's Football tab: ticking a light there puts it in a Who has the ball role (made for you
+the first time), unticking it puts it back in Team colours. The row's switch (`football:ball` in
+`moments_off`) turns it off: the lights then stay in your team's colours, and the Game page still says who
+has the ball.
+
+**Their scores.** Each kind of score of theirs is a moment of its own (`football:opp_td`,
+`hockey:opp_goal`, `basketball:opp_run` ...), with its own celebration, lights and switch, played in their
+colours and a little shorter. Whether they play at all is set per team of yours (`opp` in that team's
+settings, the switches in the Their team part of each sport's tab): their scores in a Titans game can
+play while those in a Bills game don't. A team you haven't set follows `celebrate_opp`, the old
+setting for every game. When the other team is one of yours too, its scores always play. Settings from
+before 2.0.0b10 had one "Their score" moment (`opp`); its celebration and lights are copied to each of
+these when the app starts.
 
 ### Celebrations on Home Assistant lights
 
@@ -248,12 +261,15 @@ and nothing follows, the light goes off (or back) over 0.4 s, if there are at le
 block. A lane with no blocks at all leaves its lights alone whichever you pick, which is how a light sits
 a celebration out: the crossed-out eye on a light's row gives it an empty lane of its own.
 
-**Celebrations** in the sidebar has a tab for each sport you follow, then **Every game** (their score,
-win, loss) and the **Library**. Each moment there has a switch: off, nothing plays for it and the lights
-carry on as they were (the engine skips it, and logs why; the test buttons still play it). Their score,
-first downs and flags also follow their switches on the Teams page, and the two stay in step: switch on a
+**Celebrations** in the sidebar has a tab for each sport you follow, then **Every game** (win, loss) and
+the **Library**. A sport's tab has three parts: **The game** (the start, flags, and in football who has the
+ball), **Your team** (each kind of score, first downs) and **Their team** (each kind of score of theirs,
+with a switch for each of your teams in that sport). Each moment has a switch: off, nothing plays for it
+and the lights carry on as they were (the engine skips it, and logs why; the test buttons still play it).
+First downs and flags also follow their switches on the Teams page, and the two stay in step: switch on a
 challenge flag and the Teams page's flag switch comes on with it, while the penalty flag stays off. The
-moments switched off are kept in `moments_off`.
+moments switched off are kept in `moments_off`. Each moment's **Lights** button says which lights join in
+("All lights", "5 of 18"); the rest stay as they are for that moment.
 
 Pick a celebration for each moment, or open any of them in the timeline editor:
 drag blocks to move them, drag their edges to resize, double-click a lane to add one, preview it on

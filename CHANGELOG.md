@@ -56,6 +56,23 @@ Versions before 2.0 are the original project's.
     in team colours. Quiet rooms are hatched on the light map.
   - The Game page says when a rule is holding the lights back, and when it last did. The test buttons
     always play.
+- **Your team and their team, each with their own celebrations** (2.0.0b10):
+  - Each sport's tab on the Celebrations page now has three parts: **The game** (the kickoff, flags and, in
+    football, who has the ball), **Your team** (each kind of score, first downs) and **Their team**.
+  - **Their scores are no longer one shared "Their score" moment.** Their touchdown, field goal, extra point
+    and two-point each have their own celebration, lights and switch, as do their goal (hockey, soccer),
+    their run, home run and grand slam (baseball) and their lead, run and buzzer-beater (basketball). By
+    default a big one of theirs gets Glow and the rest Nod, in their colours. Whatever you had chosen for
+    "Their score" carries over to each of them.
+  - **Choose whose games their scores play in.** Their team has a switch for each of your teams in that
+    sport: with the Titans and Bills both followed, their scores can play in Titans games and not in Bills
+    games. This replaces the one "Their scores too" setting on the Teams page; until you choose, each team
+    follows what that setting was.
+  - **Who has the ball** is a row at the top of the Football tab: tick the lights that show it (no roles to
+    set up) and switch it on or off. Off, those lights stay in your team's colours. Try shows their ball for
+    a few seconds.
+  - **Which lights join in** reads in words on every moment ("All lights", "5 of 18", "None"), so it's
+    clear a moment can use just some of your lights.
 - **Picking a light never changes it; what each light does is set on the Celebrations page** (2.0.0b9):
   - The **Lights** page only picks which lights GamedayLights may use. The role menus and the Roles button
     moved to a new **Lights** tab on the Celebrations page ("Who does what"), with each role's lights and a
@@ -70,8 +87,8 @@ Versions before 2.0 are the original project's.
     is during the game, and a celebration takes the lights only while it plays. The Game page and sidebar say
     "As they are" when it's off.
 - **A tidier Celebrations page, with an on/off switch for every moment** (2.0.0b8):
-  - **A tab for each sport** you follow (Football, Hockey, Soccer ...), then **Every game** (their score,
-    win, loss) and the **Library** of celebrations. The page opens on the tab you last used.
+  - **A tab for each sport** you follow (Football, Hockey, Soccer ...), then **Every game** (win, loss)
+    and the **Library** of celebrations. The page opens on the tab you last used.
   - **Switch a moment off** and nothing plays for it: the lights carry on as they were. Their score, first
     downs and flags still follow their switches on the Teams page too, so the two always agree.
   - Each moment is one clean row: its switch, what plays (with a small preview of it), which lights join
