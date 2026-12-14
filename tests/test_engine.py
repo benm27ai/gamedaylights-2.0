@@ -72,6 +72,53 @@ class TestGameLoop(unittest.TestCase):
         self.assertTrue(e.pixels[0].active)
 
 
+class DownsNFL(ScriptedNFL):
+    """The scripted game, with who has the ball and the down and distance: [(t, pos, down, distance, yard, last play)]."""
+    def __init__(self, script, downs):
+        super().__init__(script, lambda t0: [])
+        self.downs = downs
+
+    def scoreboard(self, wanted):
+        g = super().scoreboard(wanted)[0]
+        el = time.time() - self.t0
+        now = [d for d in self.downs if d[0] <= el]
+        if now:
+            _, pos, down, dist, yard, last = now[-1]
+            g.update(situation={"pos": pos, "down": down, "distance": dist, "yard": yard, "text": f"{down} & {dist}"},
+                     last_play=last)
+        return [g]
+
+
+class TestPossessionAndFirstDowns(unittest.TestCase):
+    def test_timed_to_tv(self):
+        d = Path(tempfile.mkdtemp())
+        cfg, state = Config(d / "config.json"), State(d / "state.json")
+        cfg.update(teams=["nfl:SEA"], devices=[{"id": "p", "type": "preview", "leds": 30}], delay={"default": 1.0})
+        state["feed_lag"]["nfl"] = 0.0
+        script = [(0, "pre", 0, 0, False), (0.5, "in", 0, 0, False), (6.0, "post", 0, 0, True)]
+        downs = [(0.5, "them", 1, 10, 25, ""), (1.5, "them", 3, 2, 40, ""), (2.5, "us", 1, 10, 20, "X punts 40 yards"),
+                 (3.5, "us", 3, 1, 29, ""), (4.5, "us", 1, 10, 32, "Y run for 3 yards")]
+        lg = DownsNFL(script, downs)
+        old, LEAGUES["nfl"] = LEAGUES["nfl"], lg
+        eng.POLL_LIVE = eng.POLL_IDLE = 0.2
+        e = eng.Engine(cfg, state)
+        played, ball = [], []
+        e.play = lambda league, kind, pal, home: played.append((round(time.time() - lg.t0, 1), kind))
+        e.possession = lambda side, pal: ball.append((round(time.time() - lg.t0, 1), side))
+        try:
+            threading.Thread(target=e.run, daemon=True).start()
+            time.sleep(7.5)
+        finally:
+            LEAGUES["nfl"] = old
+        changes = [(t, s) for t, s in ball if s]
+        self.assertEqual([s for _, s in changes], ["them", "us"], ball)
+        self.assertAlmostEqual(changes[0][0], 0.5 + 1.0, delta=0.4)   # seen at 0.5, on TV 1 s later
+        self.assertAlmostEqual(changes[1][0], 2.5 + 1.0, delta=0.4)   # the punt
+        self.assertEqual([k for _, k in played if k != "kickoff"][:1], ["first"], played)   # 3rd & 1, converted
+        self.assertAlmostEqual(dict((k, t) for t, k in played)["first"], 4.5 + 1.0, delta=0.4)
+        self.assertEqual(ball[0][1], None)   # not known when the game starts
+
+
 class TestTeamSettings(unittest.TestCase):
     def run_game(self, cfg, state, script, secs=9):
         lg = ScriptedNFL(script, lambda t0: [])

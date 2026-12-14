@@ -28,17 +28,32 @@ class NFL(League):
     # seconds from the snap until the score is visible on TV (ball crosses the line / kick goes through)
     after_play = {"td": 6, "fg": 4, "pat": 3, "two": 5}
     test_buttons = [("td", "Touchdown"), ("fg", "Field goal"), ("kickoff", "Kickoff"), ("opp_td", "Their touchdown"),
-                    ("first", "First down"), ("flag", "Penalty flag"), ("challenge", "Challenge flag")]
+                    ("first", "First down"), ("flag", "Penalty flag"), ("challenge", "Challenge flag"),
+                    ("ball", "Our ball"), ("opp_ball", "Their ball")]
     has_flags = True
     # the last play gave the ball away (or kicked it): a 1st down after it is the other team's, or a new drive
     CHANGE = re.compile(r"intercept|fumble|\bpunts\b|\bkicks\b|kickoff|onside|turnover on downs|safety", re.I)
 
     def detect(self, prev, g, memo):
-        """Scores, and our team's first downs ("first")."""
+        """Scores, our team's first downs ("first"), and who has the ball ("ball" ours, "opp_ball" theirs)."""
         out = super().detect(prev, g, memo)
         if self.first_down(g, memo, scored=bool(out)):
             out.append(("us", "first", 0))
+        side = self.possession(g, memo)
+        if side:
+            out.append(("us", "ball", 0) if side == "us" else ("them", "opp_ball", 0))
         return out
+
+    @staticmethod
+    def possession(g, memo):
+        """"us" or "them" when the ball has just changed hands (or we've just found out who has it), else
+        None. A poll without it (between plays at times) changes nothing. memo["ball"]: who had it."""
+        s = g.get("situation")
+        pos = s["pos"] if s and g.get("state") == "in" else None
+        if not pos or memo.get("ball") == pos:
+            return None
+        memo["ball"] = pos
+        return pos
 
     def first_down(self, g, memo, scored=False):
         """Whether our team just got a first down, from the scoreboard's down and distance (polled every few

@@ -100,8 +100,14 @@ export function panel(title, opts, ...body) {
 /** A side drawer (a bottom sheet on phones). Returns {close}. */
 export function sheet(title, body, foot) {
   const prev = document.activeElement;
-  const close = () => { scrim.remove(); el.remove(); document.removeEventListener('keydown', esc); prev?.focus?.(); };
+  const close = () => {
+    scrim.remove(); el.remove();
+    document.removeEventListener('keydown', esc);
+    window.removeEventListener('hashchange', close);   // (Back, or a link: the page under it is going)
+    prev?.focus?.();
+  };
   const esc = (e) => { if (e.key === 'Escape') close(); };
+  window.addEventListener('hashchange', close);
   const scrim = h('div', {class: 'scrim', onClick: close});
   const el = h('div', {class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title},
     h('div', {class: 'sheet-head'}, h('div', {class: 'h2'}, title),

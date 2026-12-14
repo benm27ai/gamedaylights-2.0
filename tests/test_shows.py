@@ -113,6 +113,35 @@ class TestShows(unittest.TestCase):
         self.assertEqual([c["t"] for c in cmds], [0, 1.0, 2.1])
         self.assertEqual(cmds[-1]["rgb"], shows.WHITE)
 
+    def test_between_blocks(self):
+        """gaps: a light holds the last look, goes off (a stage show: lit only while a block is on its row), or
+        goes back to how it was. A lane with no blocks leaves its lights alone whichever."""
+        lanes = {"team": [{"start": 1, "dur": 1, "fx": "glow", "ease": 0}, {"start": 2.2, "dur": 1, "fx": "glow"}],
+                 "flash": [], "light.pendant_1": [{"start": 0.8, "dur": 0.8, "fx": "glow", "ease": 0}]}
+        hold = shows.compile({"length": 5, "lanes": lanes}, PAL)
+        self.assertEqual([c["t"] for c in hold["lanes"]["team"]], [1, 2.2])
+        self.assertEqual(hold["ends"]["light.pendant_1"], 1.6)   # back as it was when its block ends
+        self.assertEqual(shows.clean({"gaps": "bogus"})["gaps"], "hold")
+
+        dark = shows.compile({"length": 5, "gaps": "dark", "lanes": lanes}, PAL)
+        team = dark["lanes"]["team"]
+        self.assertEqual([(c["t"], c["rgb"] is None) for c in team],
+                         [(0, True), (1, False), (2.2, False), (3.2, True)])   # off, on, (too close to go off), on, off
+        self.assertEqual(team[-1]["tr"], shows.TAIL)
+        pend = dark["lanes"]["light.pendant_1"]
+        self.assertEqual([(c["t"], c["sw"]) for c in pend], [(0, False), (0.8, True), (1.6, False)])
+        self.assertEqual(dark["ends"]["light.pendant_1"], 5)   # off until the show ends, then back as it was
+        self.assertEqual(dark["lanes"]["flash"], [])
+        self.assertEqual(dark["ends"]["flash"], 0)
+        for cmds in dark["lanes"].values():   # still gentle on Zigbee
+            ts = [c["t"] for c in cmds]
+            self.assertTrue(all(b - a >= shows.GAP - 1e-9 for a, b in zip(ts, ts[1:])), ts)
+
+        back = shows.compile({"length": 5, "gaps": "current", "lanes": lanes}, PAL)
+        self.assertEqual([(c["t"], c["rgb"]) for c in back["lanes"]["team"]][-1], (3.2, "current"))
+        self.assertEqual(len(back["lanes"]["light.pendant_1"]), 1)   # its end sends it back (over `back`)
+        self.assertEqual(back["ends"]["light.pendant_1"], 1.6)
+
     def test_looping_fills_the_event(self):
         v = shows.find({}, "victory")
         plan = shows.compile(v, PAL, shows.play_length(v, 120))
@@ -140,6 +169,11 @@ class TestShows(unittest.TestCase):
         plan = shows.compile(show, PAL, 12, loop=shows.team_lanes(show, [tree, accent]))
         self.assertEqual((plan["ends"]["team"], plan["ends"]["r_accent"]), (12, 1))   # team repeats; accents once
         self.assertEqual(max(c["t"] for c in plan["lanes"]["r_accent"]), 0)
+        ball = shows.clean_roles([{"id": "r_ball01", "name": "Ball", "game": "ball"}])[0]   # who has the ball:
+        self.assertEqual(ball["game"], "ball")
+        self.assertEqual(shows.lane_of(show, ball), "team")          # plays like team colours
+        own = dict(show, lanes=dict(show["lanes"], r_ball01=[{"start": 0, "dur": 1, "fx": "glow"}]))
+        self.assertEqual(shows.team_lanes(own, [ball]), {"team", "r_ball01"})
 
     def test_save_roles_moves_lights_out_of_a_deleted_role(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -263,7 +297,17 @@ class TestBrowserCopy(unittest.TestCase):
             {"id": "as_was", "length": 6, "end": "hold", "back": 7.25, "lanes": {
              "team": [{"start": 0, "dur": 3, "fx": "fade", "c1": "current", "c2": "#ff0000", "b1": 0.2, "ease": 0.5},
                       {"start": 3, "dur": 3, "fx": "chase", "c2": "current", "rate": 1}],
-             "flash": [{"start": 0, "dur": 4, "fx": "sparkle", "c2": "CURRENT", "rate": 0.5}, {"start": 4, "dur": 2, "fx": "dance", "c1": "current"}]}}]
+             "flash": [{"start": 0, "dur": 4, "fx": "sparkle", "c2": "CURRENT", "rate": 0.5}, {"start": 4, "dur": 2, "fx": "dance", "c1": "current"}]}},
+            {"id": "gaps_dark", "length": 6, "gaps": "dark", "lanes": {
+             "team": [{"start": 1, "dur": 1.5, "fx": "glow", "ease": 0}, {"start": 2.7, "dur": 1, "fx": "fade"}],
+             "flash": [{"start": 0.2, "dur": 1, "fx": "glow"}, {"start": 3, "dur": 0.8, "fx": "glow", "c1": "white"}],
+             "light.pendant_1": [{"start": 0.8, "dur": 0.8, "fx": "glow", "ease": 0}, {"start": 2, "dur": 0.8, "fx": "glow", "ease": 0},
+                                 {"start": 5.8, "dur": 1, "fx": "glow"}],
+             "light.pendant_2": [{"start": 1.2, "dur": 0.8, "fx": "glow", "ease": 0.2}], "light.pendant_3": []}},
+            {"id": "gaps_current", "length": 5, "loop": True, "gaps": "current", "lanes": {
+             "team": [{"start": 0.5, "dur": 1, "fx": "glow"}, {"start": 3, "dur": 1.5, "fx": "breathe"}],
+             "flash": [{"start": 1, "dur": 1, "fx": "dance"}, {"start": 2.5, "dur": 1, "fx": "glow"}],
+             "r_tree01": [{"start": 0, "dur": 4.8, "fx": "glow"}]}}]
         sample = Config(Path(tempfile.mkdtemp()) / "config.json")
         sample.data["map"] = json.loads((here / "map_sample.json").read_text())
         rank = lightmap.order(sample)

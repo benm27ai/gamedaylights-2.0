@@ -206,6 +206,13 @@ yards it moves the ball (1st & 20 after holding, 1st & 5 after offside), so it d
 interceptions, fumbles, punts and kickoffs. It's timed to the TV the same way a score is. On by default;
 **Teams > Every game > First downs** turns it off.
 
+**Who has the ball** (football) comes from the same down-and-distance reading: when it changes hands
+(a drive starts, a turnover), lights in a **Who has the ball** role change to the colours of the team that
+has it, timed to the TV like a score. A reading without a team on the ball (between plays, at times)
+changes nothing. These lights are team-colour lights otherwise: in a celebration they play like a
+team-colour role, then go back to whose ball it is. At kickoff they start in your colours, and at the end
+of the game they go back with the rest.
+
 ### Celebrations on Home Assistant lights
 
 Zigbee, Z-Wave and Wi-Fi bulbs behind Home Assistant can't take 20 frames a second, and hard colour
@@ -232,9 +239,22 @@ lights blend back into team colours (or stay as they ended, for the loss), and f
 go back exactly as they were, over the celebration's **Fade back over** time (1.5 s unless you change it,
 up to 30 s).
 
+**Between blocks** is set for each celebration (`gaps` in the show): **Hold the look** (`hold`, the
+default for built-in ones: a light keeps the look its last block left it in until its next block),
+**Off** (`dark`, new celebrations: a light is off before its first block, between blocks and after its
+last one until the celebration ends, like a stage show, so blocks can hop from light to light) or **As
+they were** (`current`: back to how each light was, a team light to the team look). When a block ends
+and nothing follows, the light goes off (or back) over 0.4 s, if there are at least 0.3 s before the next
+block. A lane with no blocks at all leaves its lights alone whichever you pick, which is how a light sits
+a celebration out: the crossed-out eye on a light's row gives it an empty lane of its own.
+
 **Celebrations** in the sidebar picks one for each moment and opens any of them in the timeline editor:
 drag blocks to move them, drag their edges to resize, double-click a lane to add one, preview it on
-your own lights in the page, and **Play on my lights** to try it for real. Built-in ones are saved as
+your own lights in the page, and **Play on my lights** to try it for real. Drag a block onto another row
+to copy it there (Alt, or Option on a Mac, moves it instead): it lands where you drop it, over what's
+there, and blocks it overlaps are cut back or split. Zoom with a pinch (trackpad or touch screen), Ctrl/⌘
++ scroll, the − and + in the timeline's corner, or the + and − keys; 0 fits the whole celebration again.
+Zoomed in, blocks snap to 0.05 s instead of 0.1 s. Built-in ones are saved as
 your own copy. The logic is `gamedaylights/shows.py`, with a copy in `web/app/shows.js` for the
 preview; a test checks the two agree.
 

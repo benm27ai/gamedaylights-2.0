@@ -349,6 +349,47 @@ class TestHomeAssistant(unittest.TestCase):
                          [([30, 80], 120, 0.9), ([30, 80], 120, 6)])   # drifts to how it was, and ends there
         d.release()
 
+    def test_off_between_blocks(self):
+        """gaps "dark": a light is lit only while a block is on its row, then back as it was when the show ends."""
+        d = self.driver({"light.lamp": "team", "light.bulb": "flash"})
+        d.take_over()
+        pal = {"hue": [(0, 34, 68), (105, 190, 40)]}
+        d.team(pal)
+        n = len(self.fake.calls)
+        show = {"length": 1.6, "back": 0.2, "gaps": "dark", "lanes": {"team": [],
+                "flash": [], "light.bulb": [{"start": 0.4, "dur": 0.6, "fx": "glow", "c1": "#00ff00", "ease": 0}]}}
+        d.effect(Effect("touchdown", 15), pal, pal, show=show)
+        time.sleep(2.3)
+        bulb = [(s, b.get("rgb_color") or b.get("hs_color")) for s, b in self.fake.calls[n:] if "light.bulb" in json.dumps(b.get("entity_id"))]
+        self.assertEqual(bulb, [("turn_off", None), ("turn_on", [0, 255, 0]), ("turn_off", None), ("turn_on", [30, 80])])
+        self.assertFalse([b for s, b in self.fake.calls[n:] if "light.lamp" in json.dumps(b.get("entity_id"))])   # no blocks: left alone
+        d.release()
+
+    def test_who_has_the_ball(self):
+        d = ha.HomeAssistant({"id": "h", "type": "homeassistant", "host": self.fake.host, "key": TOKEN, "lights": {
+            "light.lamp": "team", "light.bulb": "r_ball01", "light.white": "r_ball01"}}, self.state)
+        d.roles = shows.roles({"roles": [{"id": "r_ball01", "name": "Ball", "game": "ball"}]})
+        d.start()
+        self.assertEqual((sorted(d.team_ids), d.ball_ids, d.flash_ids),
+                         (["light.bulb", "light.lamp"], ["light.bulb"], ["light.white"]))   # a white light can't show it
+        ours, theirs = {"hue": [(0, 34, 68), (105, 190, 40)]}, {"hue": [(200, 0, 0), (255, 255, 255)]}
+        rgb = lambda i: self.fake.lights[i]["attributes"].get("rgb_color")
+        d.take_over()
+        d.team(ours)
+        self.assertEqual((rgb("light.lamp"), rgb("light.bulb")), ([0, 34, 68], [0, 34, 68]))   # not known yet: ours
+        n = len(self.fake.calls)
+        d.possession(theirs)
+        self.assertEqual([b["entity_id"] for s, b in self.fake.calls[n:]], [["light.bulb"]])   # only the ball light
+        self.assertEqual((rgb("light.lamp"), rgb("light.bulb")), ([0, 34, 68], [200, 0, 0]))
+        show = {"length": 0.6, "back": 0.5, "lanes": {"team": [{"start": 0, "dur": 0.6, "fx": "glow", "c1": "#ffffff", "ease": 0}]}}
+        d.effect(Effect("touchdown", 5), ours, ours, show=show)
+        time.sleep(1.2)
+        self.assertEqual((rgb("light.lamp"), rgb("light.bulb")), ([0, 34, 68], [200, 0, 0]))   # back to whose ball it is
+        d.possession(ours)
+        self.assertEqual(rgb("light.bulb"), [0, 34, 68])
+        d.release()
+        self.assertIsNone(d.ball)
+
     def test_interrupt_stops_a_celebration(self):
         d = self.driver({"light.lamp": "team"})
         d.take_over()

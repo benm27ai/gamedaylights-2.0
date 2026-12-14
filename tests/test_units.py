@@ -9,6 +9,7 @@ from gamedaylights.config import Config, State
 from gamedaylights.drivers.base import spiral_layout
 from gamedaylights.drivers.twinkly import Twinkly
 from gamedaylights.effects import THEMES, Show
+from gamedaylights.engine import BALL
 from gamedaylights.leagues import LEAGUES
 
 
@@ -71,7 +72,8 @@ class TestEffects(unittest.TestCase):
                 e = lg.effect(k)
                 self.assertTrue(hasattr(Show, e.pixels), k)
             for k, _ in lg.test_buttons:
-                lg.effect(k)
+                if k not in BALL:   # (who has the ball isn't a celebration: the engine shows it without one)
+                    lg.effect(k)
 
     def test_classify(self):
         nfl = LEAGUES["nfl"]

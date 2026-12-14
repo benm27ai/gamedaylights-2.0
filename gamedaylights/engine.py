@@ -28,6 +28,7 @@ from .util import log
 
 FPS = 20
 FADE = 1.5   # seconds to blend from an effect (or one theme) into whatever is shown next
+BALL = ("ball", "opp_ball")   # football: the ball changed hands (lights showing who has it change colour)
 POLL_LIVE, POLL_IDLE = 3, 10   # scoreboard poll interval (s) during play / otherwise
 
 
@@ -37,7 +38,7 @@ class Engine:
         self.requests = collections.deque()
         self.lock = threading.RLock()
         self.status = {"game": None, "last_score_at": None, "last_score": "", "hist": [], "taps": [],
-                       "cal_msg": "", "theme_now": None, "playing": None}
+                       "cal_msg": "", "theme_now": None, "playing": None, "ball": None}
         self.devices, self.pixels, self.scenes, self.shows = [], [], [], {}
         self.reload = True
         self.theme = {"on": False, "cur": None, "since": 0, "t0": 0}
@@ -133,6 +134,8 @@ class Engine:
                 self.safe(d.take_over)
 
     def release(self, pixels=True, scenes=True):
+        if scenes:
+            self.status["ball"] = None
         for d in (self.pixels if pixels else []) + (self.scenes if scenes else []):
             if d.active or d.saved:
                 self.safe(d.release)
@@ -283,6 +286,28 @@ class Engine:
         self.fade_out()
         self.status["playing"] = None
         return show
+
+    def possession(self, side, pal):
+        """Who has the ball now ("us", "them" or None), in TV time: lights showing it take that team's colours."""
+        self.status["ball"] = side
+        for d in self.scenes:
+            if hasattr(d, "possession"):
+                self.safe(d.possession, pal)
+
+    def try_ball(self, side, pal, opp):
+        """The test buttons for who has the ball, with no game on: team colours, then the ball lights change."""
+        self.take_over()
+        for d in self.scenes:
+            self.safe(d.team, pal)
+        self.status["playing"] = "Our ball" if side == "us" else "Their ball"
+        until = time.time() + 7
+        while time.time() < until and not self.requests:
+            if time.time() > until - 5.8:
+                self.possession(side, pal if side == "us" else opp)
+            time.sleep(0.1)
+        self.status["playing"] = None
+        self.possession(None, None)
+        self.release(pixels=not self.theme["on"])
 
     def settle(self, show):
         """Outside a game: let the lights fade back (over the show's own time) before handing them back."""
@@ -538,6 +563,9 @@ class Engine:
                             others = []
                         pal = colors.palette(key)
                         opp = colors.palette(random.choice(others)) if others else colors.DEFAULT
+                        if kind in BALL:
+                            self.try_ball("us" if kind == "ball" else "them", pal, opp)
+                            continue
                         self.take_over()
                         for d in self.scenes:
                             self.safe(d.team, pal)
@@ -578,6 +606,7 @@ class Engine:
                     except Exception:
                         pass
                     home, opp_pal = colors.palette(g["team"]), colors.palette(g["opp"])
+                    self.possession(None, None)   # not known yet
                     ts = self.cfg.team(g["team"])
                     mode, ids = ts["mode"], (set(ts["devices"]) if ts["devices"] else None)
                     win_kind = "win_short" if ts["win"] == "short" else "win"
@@ -620,6 +649,11 @@ class Engine:
                         self.status["last_score"] = f"+{g['us'] - prev_g['us']} ({g['us']}-{g['them']})"
                     for side, k, d in league.detect(prev_g, g, memo):
                         if mode == "wins":   # this team only gets a win celebration
+                            continue
+                        if k in BALL:   # football: the ball changed hands
+                            when = now - lag + delay
+                            log(f"{g['team'] if side == 'us' else g['opp']} ball, showing it in {when - now:.0f}s")
+                            queue.append((when, k)); queue.sort()
                             continue
                         if k == "first":   # football: our first down (scoreboard down and distance)
                             if self.cfg["first_downs"]:
@@ -713,6 +747,9 @@ class Engine:
             if mode == "wins":
                 if queue and queue[0][0] <= now:
                     item = queue.pop(0); _, k = item
+                    if k in BALL:   # the game's over: who has the ball doesn't matter any more
+                        tests.discard(item)
+                        continue
                     if item not in tests and self.hold(k):
                         if k in ("win", "win_short"):
                             game_id, self.status["game"] = None, None
@@ -758,6 +795,12 @@ class Engine:
             if queue and queue[0][0] <= now:
                 item = queue.pop(0); _, k = item
                 theirs = k.startswith("opp_")
+                if k in BALL:   # not a celebration: the lights showing who has the ball change colour
+                    tests.discard(item)
+                    self.possession("them" if theirs else "us", opp_pal if theirs else home)
+                    continue
+                if k in ("win", "win_short", "loss") and item not in tests:
+                    self.possession(None, None)   # the game's over: back to team colours
                 if item in tests or not self.hold(k):
                     self.play(league, k, opp_pal if theirs else home, home)
                 tests.discard(item)

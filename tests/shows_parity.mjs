@@ -22,6 +22,12 @@ flash: [{start: 0.5, dur: 4, fx: 'chase', dir: 'back', rate: 2}], 'light.tree_to
 shows.push({id: 'as_was', length: 6, end: 'hold', back: 7.25, lanes: {
   team: [{start: 0, dur: 3, fx: 'fade', c1: 'current', c2: '#ff0000', b1: 0.2, ease: 0.5}, {start: 3, dur: 3, fx: 'chase', c2: 'current', rate: 1}],
   flash: [{start: 0, dur: 4, fx: 'sparkle', c2: 'CURRENT', rate: 0.5}, {start: 4, dur: 2, fx: 'dance', c1: 'current'}]}});
+// gaps: off between blocks (light hopping from pendant to pendant), and back to how they were (a repeating show)
+shows.push({id: 'gaps_dark', length: 6, gaps: 'dark', lanes: {team: [{start: 1, dur: 1.5, fx: 'glow', ease: 0}, {start: 2.7, dur: 1, fx: 'fade'}],
+  flash: [{start: 0.2, dur: 1, fx: 'glow'}, {start: 3, dur: 0.8, fx: 'glow', c1: 'white'}], 'light.pendant_1': [{start: 0.8, dur: 0.8, fx: 'glow', ease: 0},
+  {start: 2, dur: 0.8, fx: 'glow', ease: 0}, {start: 5.8, dur: 1, fx: 'glow'}], 'light.pendant_2': [{start: 1.2, dur: 0.8, fx: 'glow', ease: 0.2}], 'light.pendant_3': []}});
+shows.push({id: 'gaps_current', length: 5, loop: true, gaps: 'current', lanes: {team: [{start: 0.5, dur: 1, fx: 'glow'}, {start: 3, dur: 1.5, fx: 'breathe'}],
+  flash: [{start: 1, dur: 1, fx: 'dance'}, {start: 2.5, dur: 1, fx: 'glow'}], r_tree01: [{start: 0, dur: 4.8, fx: 'glow'}]}});
 const LOOP = ['team', 'r_tree01'];
 const SIZES = {team: 5, flash: 3, r_tree01: 4, 'light.tree_top': 1};
 const out = {};

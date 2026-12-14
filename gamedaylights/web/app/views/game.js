@@ -83,22 +83,24 @@ export function render(root, {go}) {
       h('div', {class: 'sb-top'},
         live ? h('span', {class: 'sb-live'}, h('span', {class: 'dot live'}), 'Live') : h('span', {class: 'sb-tag'}, g.final ? 'Final' : 'Pregame'),
         h('span', {class: 'sb-clock num'}, clock),
+        live && g.situation?.text ? h('span', {class: 'sb-down num'}, g.situation.text) : null,
         h('span', {class: 'spacer'}),
         h('span', {class: 'badge outline num', title: 'Your TV is this far behind the live game'}, icon('tv', 13), `+${Math.round(s.delay)}s`)),
       h('div', {class: 'sb-main'},
-        side(us, g.abbr),
+        side(us, g.abbr, false, live && s.ball === 'us'),
         h('div', {class: 'sb-score num'},
           h('span', {class: g.us >= g.them ? 'lead' : ''}, g.us),
           h('span', {class: 'sb-dash'}),
           h('span', {class: g.them >= g.us ? 'lead' : ''}, g.them)),
-        side(them, g.opp_abbr, true)),
+        side(them, g.opp_abbr, true, live && s.ball === 'them')),
       h('div', {class: ['sb-foot', s.playing && 'is-playing']},
         s.playing ? [eq(), h('span', null, h('b', null, s.playing), ' on the lights now')]
           : s.last_score ? [icon('clock', 15), h('span', null, `Last score ${s.last_score}`, h('span', {class: 'faint'}, ` · ${ago(s.ago)} ago on the live feed`))]
             : [icon('bulb', 15), h('span', null, live ? 'Team colours on the lights' : 'Lights on in team colours')]));
   }
-  const side = (t, abbr, right) => h('div', {class: ['sb-team', right && 'right']}, plate(t, 76),
-    h('div', {class: 'sb-name'}, h('b', null, t.short || t.name), h('span', {class: 'faint'}, abbr)));
+  const side = (t, abbr, right, ball = false) => h('div', {class: ['sb-team', right && 'right']}, plate(t, 76),
+    h('div', {class: 'sb-name'}, h('b', null, t.short || t.name), h('span', {class: 'faint sb-abbr'}, abbr,
+      ball ? h('i', {class: 'sb-ball', title: 'Has the ball (as on your TV)', 'aria-label': 'Has the ball'}, icon('ball', 14)) : null)));
   const eq = () => h('span', {class: 'eq', 'aria-hidden': 'true'}, h('i'), h('i'), h('i'), h('i'));
   const ago = (s) => (s == null ? '' : s < 90 ? `${s}s` : `${Math.round(s / 60)} min`);
 

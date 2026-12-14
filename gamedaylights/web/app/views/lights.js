@@ -18,8 +18,9 @@ const BRANDS = {hue: 'Philips Hue', govee_light_local: 'Govee', govee: 'Govee', 
   wiz: 'WiZ', switchbot: 'SwitchBot', elgato: 'Elgato', kasa: 'Kasa', insteon: 'Insteon', hassio: 'Add-on'};
 export const brandName = (i) => BRANDS[i] || (i ? i.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : 'Other');
 const defaultRole = (e) => (e.kind === 'color' ? 'team' : 'flash');
-/** Whether a light can take a role: team colours need a colour light; anything can be left as it is. */
-const fits = (r, e) => r.game !== 'team' || e.kind === 'color';
+/** Whether a light can take a role: team colours (and who has the ball) need a colour light; anything can be
+ * left as it is. */
+const fits = (r, e) => !S.takesOver(r.game) || e.kind === 'color';
 const HINTS = {
   team: 'Team colours through the game, and the full show on every score.',
   flash: 'Left as they are, with a quick flash when your team scores (if they’re on).',
@@ -27,12 +28,16 @@ const HINTS = {
 /** What a role does, in a line. */
 export function roleHint(r) {
   if (HINTS[r.id]) return HINTS[r.id];
+  if (r.game === 'ball') {
+    return 'Football: your colours while your team has the ball, theirs while they do. Celebrations play the Team colours lane on these unless you give them a lane of their own.';
+  }
   return r.game === 'team'
     ? 'Team colours through the game. Celebrations play the Team colours lane on these unless you give them a lane of their own.'
     : 'Left as they are. Celebrations play the Flash lane on these unless you give them a lane of their own.';
 }
-/** A small mark for a role: the team's two colours, or a bolt for lights left as they are. */
-export const roleMark = (r) => (r.game === 'team' ? h('span', {class: 'role-dot', 'aria-hidden': 'true'}) : icon('zap', 12));
+/** A small mark for a role: the team's two colours, a ball for who has it, or a bolt for lights left as they are. */
+export const roleMark = (r) => (r.game === 'team' ? h('span', {class: 'role-dot', 'aria-hidden': 'true'})
+  : icon(r.game === 'ball' ? 'ball' : 'zap', 12));
 function newRoleId(taken) {
   for (;;) {
     const id = 'r_' + Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => (b % 36).toString(36)).join('');
@@ -308,7 +313,7 @@ export function render(root, {embedded, params} = {}) {
             h('input', {class: 'input', value: r.name, maxLength: 30, placeholder: 'Name, like Tree or TV strip', 'aria-label': 'Role name',
               onInput: (ev) => { r.name = ev.target.value; }}),
             h('div', {class: 'role-game'},
-              seg([['team', 'Team colours', 'palette'], ['asis', 'Left as they are', 'zap']], r.game, (v) => { r.game = v; drawRoles(); }, 'seg-sm'),
+              seg([['team', 'Team colours', 'palette'], ['ball', 'Who has the ball', 'ball'], ['asis', 'Left as they are', 'zap']], r.game, (v) => { r.game = v; drawRoles(); }, 'seg-sm'),
               h('span', {class: 'faint xs'}, r.isNew ? 'New' : plural(count(r.id), 'light')))),
           h('button', {class: 'btn btn-ghost btn-icon btn-sm', title: 'Delete this role', 'aria-label': `Delete ${r.name || 'this role'}`,
             onClick: () => { draft = draft.filter((x) => x !== r); if (r === added) added = null; drawRoles(); }}, icon('trash', 15)))),
@@ -332,7 +337,8 @@ export function render(root, {embedded, params} = {}) {
     }}, 'Save roles');
     const s = sheet('Light roles', h('div', {class: 'stack roles-sheet'},
       h('p', {class: 'prose small'}, 'Put lights into roles, like Tree, TV strip or Ceiling, then give each role its own lane in a celebration. ',
-        'A role you don’t give a lane of its own plays the Team colours or Flash lane, whichever it’s like.'),
+        'A role you don’t give a lane of its own plays the Team colours or Flash lane, whichever it’s like. ',
+        'A “Who has the ball” role shows, in football, which team has it: your colours or theirs.'),
       listEl),
     [h('span', {class: 'spacer'}), h('button', {class: 'btn btn-ghost', onClick: () => s.close()}, 'Cancel'), saveBtn]);
     s.el.classList.add('sheet-wide');
