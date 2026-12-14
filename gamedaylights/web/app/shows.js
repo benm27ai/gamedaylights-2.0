@@ -38,11 +38,13 @@ export const MIN_RATE = {breathe: 1.6, dance: 0.8, flash: 0.8, chase: 0.6, spark
 export const GAP = 0.3;
 export const MAX_LENGTH = 60;
 export const WHITE = [255, 236, 214];
+export const MAX_BACK = 30;   // the slowest fade back to how the lights were, in seconds
+export const BACK = 1.5;      // the fade back a show gets unless it says
 const FX_IDS = FX.map((f) => f.id);
 
 const num = (v, d, lo, hi) => { v = Number(v); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
 const r2 = (v) => Math.round(v * 100) / 100;
-const colour = (v, d) => { v = String(v || '').trim().toLowerCase(); return ['primary', 'secondary', 'white'].includes(v) || /^#[0-9a-f]{6}$/.test(v) ? v : d; };
+const colour = (v, d) => { v = String(v || '').trim().toLowerCase(); return ['primary', 'secondary', 'white', 'current'].includes(v) || /^#[0-9a-f]{6}$/.test(v) ? v : d; };
 
 export function cleanClip(c = {}) {
   const fx = FX_IDS.includes(c.fx) ? c.fx : 'glow';
@@ -64,7 +66,8 @@ export function clean(show = {}) {
   const lanes = show.lanes || {};
   const out = {
     id: show.id || '', name: String(show.name || '').trim() || 'My celebration', about: show.about || '',
-    length: r2(num(show.length, 8, 0, MAX_LENGTH)), end: show.end === 'hold' ? 'hold' : 'team', loop: !!show.loop,
+    length: r2(num(show.length, 8, 0, MAX_LENGTH)), end: show.end === 'hold' ? 'hold' : 'team',
+    back: r2(num(show.back, BACK, 0, MAX_BACK)), loop: !!show.loop,
     builtin: !!show.builtin, lanes: {},
   };
   const own = [...Object.keys(lanes).filter((k) => ROLE_ID.test(k)).slice(0, MAX_ROLES * 2),
@@ -77,14 +80,17 @@ export function clean(show = {}) {
   return out;
 }
 
+/** A colour in this game's colours: [r, g, b], or 'current' (each light's own, filled in as it plays). */
 export function resolve(c, pal) {
+  if (c === 'current') return 'current';
   if (c === 'primary') return pal.primary;
   if (c === 'secondary') return pal.secondary;
   if (c === 'white') return WHITE;
   return hexToRgb(c);
 }
 
-const cmd = (t, part, rgb, bri, tr, sw) => ({t: Math.round(t * 1000) / 1000, part, rgb, bri: rgb ? bri : 0, tr: Math.max(0, r2(tr)), sw});
+const cmd = (t, part, rgb, bri, tr, sw) => ({t: Math.round(t * 1000) / 1000, part, rgb,
+  bri: rgb === 'current' ? 1 : rgb ? bri : 0, tr: Math.max(0, r2(tr)), sw});
 
 /** Whether a command for `part` (null: every light; [k, m]: lights k, k + m ...) reaches light i, in map order. */
 export const hits = (part, i) => part === null || i % part[1] === part[0];
@@ -175,7 +181,7 @@ export function laneCmds(clips, length, pal, n = 1) {
 }
 
 /**
- * Show + colours ({primary:[r,g,b], secondary:[r,g,b]}) -> {lanes: {lane: [cmd]}, ends: {lane: s}, length, end}.
+ * Show + colours ({primary:[r,g,b], secondary:[r,g,b]}) -> {lanes: {lane: [cmd]}, ends: {lane: s}, length, end, back}.
  * loop: the lanes team-colour lights play (teamLanes()): they last the whole celebration, a looping show repeats
  * them, and they blend back to team colours at its end. The rest play once and end with their last block.
  * sizes: {lane: how many lights play it} (a chase or a sparkle needs to know; 1 if not given).
@@ -187,7 +193,7 @@ export function compile(show, pal, total, loop = ['team'], sizes = {}) {
   const repeat = show.loop && length >= 2;
   if (!repeat) total = Math.min(total, length);
   const loops = new Set(loop);
-  const out = {lanes: {}, ends: {}, length: total, end: show.end};
+  const out = {lanes: {}, ends: {}, length: total, end: show.end, back: show.back};
   for (const [lane, clips] of Object.entries(show.lanes)) {
     let cmds = laneCmds(clips, length, pal, sizes[lane] || 1), end;
     if (loops.has(lane)) {
@@ -255,16 +261,18 @@ export function compileFor(show, pal, groups, total) {
 
 export const ROOM_LIGHT = {rgb: [255, 196, 140], bri: 0.55};   // a flash light, as it might be before the show
 
+/** Commands with 'current' filled in: how this light was before the show (`home`). */
+const asWas = (cmds, home) => cmds.map((c) => (c.rgb === 'current' ? {...c, rgb: home.rgb, bri: home.bri} : c));
+
 /**
  * One light at time t, playing `lane`. home: how it looks before (and after) the show; i: where it is among the
  * lane's lights, in map order, counting only the lights that join in (for dance, chase and sparkle); game:
- * 'team' (team colours, blending back to the team look over 1.5 s) or 'asis' (back to how it was over 1 s).
+ * 'team' (team colours, blending back to the team look) or 'asis' (back to how it was), over the show's `back`.
  */
 export function lightAt(plan, t, lane, home, i, game = lane === 'team' ? 'team' : 'asis') {
-  const mine = (plan.lanes[lane] || []).filter((c) => hits(c.part, i));
-  const end = plan.ends[lane];
-  if (game === 'team' && end && plan.end === 'team') mine.push({t: end, rgb: home.rgb, bri: home.bri, tr: 1.5});
-  if (game !== 'team' && end) mine.push({t: end, rgb: home.rgb, bri: home.bri, tr: 1});
+  const mine = asWas((plan.lanes[lane] || []).filter((c) => hits(c.part, i)), home);
+  const end = plan.ends[lane], tr = plan.back ?? BACK;
+  if (end && (game !== 'team' || plan.end === 'team')) mine.push({t: end, rgb: home.rgb, bri: home.bri, tr});
   return follow(mine, t, home);
 }
 
@@ -279,14 +287,17 @@ export function css({rgb, bri}) {
  * A clip on its own, sampled: a CSS gradient for drawing it on the timeline, as light i of n sees it (dance:
  * two lights; chase and sparkle: a few, so the block shows the movement; a light's own lane: one).
  */
+export const AS_WAS = {rgb: [150, 146, 140], bri: 0.5};   // 'current' on a block of its own: a light as it was
+
 export function clipGradient(clip, pal, i = 0, n = 2, steps = 28) {
   const c = cleanClip(clip);
   const solo = {length: c.dur, lanes: {team: [{...c, start: c.fx === 'sparkle' ? c.start : 0}]}};
   if (c.fx === 'sparkle') solo.length = c.start + c.dur;
   const plan = compile(solo, pal, undefined, ['team'], {team: n});
   const off = c.fx === 'sparkle' ? c.start : 0;   // a sparkle's order depends on when it starts
-  const mine = plan.lanes.team.filter((x) => hits(x.part, i)).map((x) => ({...x, t: x.t - off}));
-  const start = {rgb: resolve(c.fx === 'dance' && i % 2 ? c.c2 : c.fx === 'chase' || c.fx === 'sparkle' ? c.c2 : c.c1, pal),
+  const mine = asWas(plan.lanes.team.filter((x) => hits(x.part, i)).map((x) => ({...x, t: x.t - off})), AS_WAS);
+  const from = c.fx === 'dance' && i % 2 ? c.c2 : c.fx === 'chase' || c.fx === 'sparkle' ? c.c2 : c.c1;
+  const start = from === 'current' ? AS_WAS : {rgb: resolve(from, pal),
     bri: c.fx === 'dark' ? 0.9 : c.fx === 'chase' || c.fx === 'sparkle' ? c.b2 : 0.25};
   const stops = [];
   for (let i = 0; i <= steps; i++) {

@@ -14,6 +14,9 @@ Each picked light gets a role (shows.py): one of the built-in two, or one of you
          smart plug, say) joins in whether it was on or not. Each goes back to exactly how it was afterwards.
 A role of yours plays its own lane if the celebration has one, else the built-in lane of its kind, together
 with the built-in role's lights (so a dance alternates across all of them).
+A celebration's colour "current" is how each light was when it began: a team light's team-look colour, a
+light left as it is its own saved state (colour, brightness, on/off). At the end the lights fade back over
+the show's `back` seconds.
 Speakers: any media_player picked in "speakers" plays the game-day sounds (Sonos, Google Cast, HomePod via
 AirPlay, Echo via Alexa Media ...). Ones that support announcements play it over what's on, which dips
 and comes back; the rest stop, play the sound and don't resume.
@@ -105,10 +108,10 @@ def snapshot(st):
             "attr": attr, "value": a.get(attr) if attr else None, "effect": a.get("effect")}
 
 
-def restore_calls(entity, s):
-    """[(service, body)] that put a light back as saved. A light that was off gets its old colour back first
-    (so it comes on as it used to, next time), then goes off."""
-    body = {"entity_id": entity, "transition": 1}
+def restore_calls(entity, s, transition=1):
+    """[(service, body)] that put a light back as saved, fading over `transition` seconds. A light that was
+    off gets its old colour back first (so it comes on as it used to, next time), then goes off."""
+    body = {"entity_id": entity, "transition": transition}
     if s.get("bri"):
         body["brightness"] = s["bri"]
     if s.get("attr") and s.get("value") is not None:
@@ -345,9 +348,25 @@ class HomeAssistant(SceneDriver):
                 return True
             time.sleep(min(left, 0.1))
 
-    def _send(self, ids, c, kinds=None):
-        """One show command to some lights. kinds: entity -> kind(), for the flash lane's mix of lights."""
+    def _send(self, ids, c, kinds=None, before=None):
+        """One show command to some lights. kinds: entity -> kind(), for the flash lane's mix of lights;
+        before: entity -> snapshot(), how they were (for the colour "current"; team lights: the team look)."""
         if not ids:
+            return
+        if c["rgb"] == "current":
+            if before is None:
+                if self.home:
+                    self.look(ids, self.home, transition=c["tr"])
+                return
+            for i in ids:
+                s = before.get(i)
+                if s is None:
+                    continue
+                if i.startswith("switch.") or (kinds or {}).get(i) == "onoff":
+                    self._call("turn_on" if s["on"] else "turn_off", {"entity_id": i}, domain=i.split(".", 1)[0])
+                    continue
+                for service, body in restore_calls(i, s, c["tr"]):
+                    self._call(service, body)
             return
         if kinds is None:   # team lights: all colour
             groups = {"color": ids}
@@ -379,7 +398,7 @@ class HomeAssistant(SceneDriver):
         if not self._wait(t0 + plan["ends"][lane], gen):
             return
         if plan["end"] == "team" and self.home:
-            self.look(ids, self.home, transition=1.5)   # blend back, don't jump
+            self.look(ids, self.home, transition=plan["back"])   # blend back, don't jump
 
     def _flash(self, make, lane, flash):
         """One lane on lights left as they are: the ones that are on right now (and switches, on or not), then
@@ -396,14 +415,9 @@ class HomeAssistant(SceneDriver):
             t0 = time.time()
             for c in plan["lanes"][lane]:
                 self._wait(t0 + c["t"])
-                self._send(part(ids, c), c, self.kinds)
+                self._send(part(ids, c), c, self.kinds, before)
             self._wait(t0 + plan["ends"][lane])
-            for i, s in before.items():
-                if i.startswith("switch.") or self.kinds.get(i) == "onoff":
-                    self._call("turn_on" if s["on"] else "turn_off", {"entity_id": i}, domain=i.split(".", 1)[0])
-                    continue
-                for service, body in restore_calls(i, s):
-                    self._call(service, body)
+            self._send(ids, {"rgb": "current", "tr": plan["back"]}, self.kinds, before)   # back as they were
         except Exception as e:
             log("home assistant flash error:", e)
         finally:

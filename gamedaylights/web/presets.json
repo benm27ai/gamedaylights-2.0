@@ -39,6 +39,18 @@
       }
     },
     {
+      "id": "chains", "name": "Chains", "about": "The room dims softly, one light runs across it, and everything is back as it was. For first downs.",
+      "length": 4.6, "end": "team", "back": 1.5,
+      "lanes": {
+        "team": [
+          {"start": 0, "dur": 0.8, "fx": "glow", "c1": "primary", "b1": 0.4, "ease": 0.7},
+          {"start": 0.8, "dur": 2.6, "fx": "chase", "c1": "secondary", "c2": "primary", "b1": 1, "b2": 0.4, "rate": 2.4, "dir": "fwd"},
+          {"start": 3.4, "dur": 1.2, "fx": "glow", "c1": "current", "ease": 1.1}
+        ],
+        "flash": []
+      }
+    },
+    {
       "id": "sunrise", "name": "Sunrise", "about": "The room dips, then the team colours rise up and start to move.",
       "length": 9, "end": "team",
       "lanes": {

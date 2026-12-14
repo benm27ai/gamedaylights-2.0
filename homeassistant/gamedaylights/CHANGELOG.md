@@ -56,6 +56,20 @@ Versions before 2.0 are the original project's.
     in team colours. Quiet rooms are hatched on the light map.
   - The Game page says when a rule is holding the lights back, and when it last did. The test buttons
     always play.
+- **First downs, a "Current" colour, and a slow fade back** (2.0.0b6):
+  - **First downs** (NFL and college football): a short, calm celebration each time your team moves the
+    chains, read from ESPN's down and distance. It starts with **Chains**, a new built-in: the room dims
+    softly, one light runs across it, and everything goes back as it was. Pick another for the **First
+    down** moment on the Celebrations page, or turn first downs off in **Teams > Every game**. Penalties
+    that keep the same set of downs, new drives and turnovers don't count. There's a test button for it on
+    the Game page.
+  - **Current**, a new colour for any block: each light as it was when the celebration began, with its own
+    brightness (blue at 40% stays blue at 40%). A fade can start from how the lights are, and a chase or
+    a sparkle can leave each light as it found it (new Chase and Sparkle blocks start that way). Team
+    lights' "current" is the team look.
+  - **Fade back over**: each celebration sets how long the lights take to go back to how they were at the
+    end, from at once to 30 seconds. "When it ends" now reads **Back to how they were**, and the preview
+    plays through the fade.
 - **A row for every light on the timeline, and motion through the room** (2.0.0b5): under each role's
   row the editor now has a row per light, in map order, with a fold to hide them. A light plays its role's
   blocks (shown faintly, as that light sees them) until you give it **Own blocks**. Two new blocks move

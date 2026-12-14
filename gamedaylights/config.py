@@ -29,6 +29,7 @@ DEFAULT_CONFIG = {
     "viz": "glow",          # music visualizer style: effects.VISUALIZERS
     "viz_album": True,      # AirPlay music: colours from the album cover
     "flags": False,         # football: a yellow flag effect for penalties, red for coach's challenges
+    "first_downs": True,    # football: a short, calm celebration for each of our first downs
     "sound": {
         "on": False,        # off until you turn it on in Settings › Sounds
         "url": "",          # how speakers reach this server, e.g. http://192.168.1.20:8080 (they fetch the sounds)

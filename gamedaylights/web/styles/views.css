@@ -752,6 +752,8 @@ span.cb-fold { cursor: default; }
 .cb-col { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px 0 6px; border-radius: 999px;
   background: var(--surface-2); border: 1px solid var(--line-2); color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
 .cb-col i { width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2); }
+.cb-col i.cb-col-cur { box-sizing: border-box; border: 1.5px dashed var(--text-3); box-shadow: none;   /* each light's own */
+  background: radial-gradient(circle, var(--text-2) 0 2.5px, transparent 3px); }
 .cb-col:hover { border-color: var(--line-3); color: var(--text); }
 .cb-col[aria-pressed="true"] { border-color: var(--text-2); background: var(--surface-3); color: var(--text); }
 .cb-col input[type="color"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }

@@ -21,7 +21,13 @@ own `transition` so the bulb fades by itself, smoothly, instead of being stepped
   sparkle  a light at a time, in a shuffled order (every light once a round, the same every time), lights
            up in c1/b1 and settles back to c2/b2; one every `rate` s, the rest at c2/b2
   dark     fade off (over `ease` s)
-Colours: "primary" / "secondary" (the team's two), "white", or "#rrggbb".
+Colours: "primary" / "secondary" (the team's two), "white", "#rrggbb", or "current": whatever each light was
+showing when the celebration began (its own colour and brightness; for team lights, the team look), so a fade
+can start from how a light is and a chase can leave each light as it found it. A "current" command carries
+rgb "current" and the driver fills it in per light.
+A show ends (`end`) either back to how the lights were ("team": team lights blend back to the team look, the
+rest to exactly how they were) or held as it ends ("hold", team lights only); `back` is how long, in seconds,
+the lights take to fade back.
 Built-in shows live in web/presets.json (the web page reads the same file for its preview); shows you make
 are kept in config.json under "shows", which show plays for each moment under "celebrations", and the
 lights you leave out of a moment (a flag needn't light the whole house) under "left_out".
@@ -50,6 +56,8 @@ MAX_LIGHT_LANES = 48
 MIN_RATE = {"breathe": 1.6, "dance": 0.8, "flash": 0.8, "chase": 0.6, "sparkle": 0.4}   # flash: at most 1.25 a second
 GAP = 0.3            # seconds between two commands to the same lights: Zigbee needs the room
 MAX_LENGTH = 60.0
+MAX_BACK = 30.0      # the slowest fade back to how the lights were, in seconds
+BACK = 1.5           # the fade back a show gets unless it says
 MAX_CLIPS = 40
 WHITE = (255, 236, 214)
 FAMILY_NAMES = {"football": "Football", "basketball": "Basketball", "baseball": "Baseball",
@@ -81,7 +89,7 @@ def _num(v, default, lo, hi):
 
 def _colour(v, default):
     v = str(v or "").strip().lower()
-    if v in ("primary", "secondary", "white") or re.fullmatch(r"#[0-9a-f]{6}", v):
+    if v in ("primary", "secondary", "white", "current") or re.fullmatch(r"#[0-9a-f]{6}", v):
         return v
     return default
 
@@ -113,6 +121,7 @@ def clean(show, keep_id=False):
         "about": str(s.get("about") or "")[:140],
         "length": round(_num(s.get("length"), 8.0, 0.0, MAX_LENGTH), 2),
         "end": "hold" if s.get("end") == "hold" else "team",
+        "back": round(_num(s.get("back"), BACK, 0.0, MAX_BACK), 2),
         "loop": bool(s.get("loop")),
         "lanes": {},
     }
@@ -191,7 +200,10 @@ def save_roles(cfg, rs):
 # ---------------------------------------------------------------- compile
 
 def resolve(colour, palette):
-    """'primary' / 'secondary' / 'white' / '#rrggbb' -> (r, g, b) in this game's colours."""
+    """'primary' / 'secondary' / 'white' / '#rrggbb' -> (r, g, b) in this game's colours ('current' stays
+    'current': each light's own, filled in when it plays)."""
+    if colour == "current":
+        return "current"
     base, accent = palette["hue"]
     if colour == "primary":
         return tuple(base)
@@ -205,8 +217,10 @@ def resolve(colour, palette):
 def _cmd(t, part, rgb, bri, tr, sw):
     """One command. part: None = every light in the lane, [k, m] = lights k, k + m, k + 2m ... in map order
     ([0, 2] / [1, 2]: every other light, for dance; [i, n] of a lane's n lights: light i alone, for chase).
-    rgb None = off. sw: what a plain on/off light does (True on, False off, None leave it)."""
-    return {"t": round(t, 3), "part": part, "rgb": rgb, "bri": round(bri, 3) if rgb else 0.0,
+    rgb None = off, "current" = how each light was (its own brightness too: bri 1). sw: what a plain on/off
+    light does (True on, False off, None leave it)."""
+    bri = 1.0 if rgb == "current" else round(bri, 3) if rgb else 0.0
+    return {"t": round(t, 3), "part": part, "rgb": rgb, "bri": bri,
             "tr": round(max(0.0, tr), 2), "sw": sw}
 
 
@@ -333,19 +347,19 @@ def play_length(show, event_length):
 
 
 def compile(show, palette, total=None, loop=("team",), sizes=None):
-    """Show + this game's colours -> {"lanes": {lane: [cmd]}, "ends": {lane: s}, "length": s, "end": ...}.
+    """Show + this game's colours -> {"lanes": {lane: [cmd]}, "ends": {lane: s}, "length": s, "end": ..., "back": s}.
     total: how long to play (a looping show repeats until then).
     sizes: how many lights play each lane (a chase or a sparkle needs to know; 1 if not given).
     loop: the lanes team-colour lights play (team_lanes()). They last the whole celebration: a looping show
     repeats them, and they blend back to team colours at its end. The other lanes (lights left as they are)
-    play once and go back as they were when their last block ends."""
+    play once and go back as they were when their last block ends. Either way over `back` seconds."""
     show = clean(show, keep_id=True)
     length = show["length"]
     total = length if total is None else max(0.0, float(total))
     repeat = show["loop"] and length >= 2
     if not repeat:
         total = min(total, length)
-    out = {"lanes": {}, "ends": {}, "length": total, "end": show["end"]}
+    out = {"lanes": {}, "ends": {}, "length": total, "end": show["end"], "back": show["back"]}
     for lane, clips in show["lanes"].items():
         cmds = lane_cmds(clips, length, palette, (sizes or {}).get(lane, 1))
         if lane in loop:
@@ -383,6 +397,8 @@ def default_for(league, kind):
     common = {k: d for k, _, d in COMMON_MOMENTS}
     if key in common:
         return common[key]
+    if kind in league.default_shows:
+        return league.default_shows[kind]
     if kind == league.start_kind:
         return "sunrise"
     eff = league.events.get(kind)
