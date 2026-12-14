@@ -138,6 +138,19 @@ export function createMock() {
     'football:challenge': ['light.living_room_tv_lightstrip', 'light.living_room_shelf', 'light.kitchen_under_cabinet', 'light.living_room_floor_lamp', 'light.entry_sconces'],
     opp: ['light.kitchen_under_cabinet', 'light.entry_sconces', 'tw1']};
   let lightMap = {rooms: {}, pins: {}};   // laid out by the page the first time, like a real install
+  // moments switched off (shows.py is_on / set_on): a few follow a switch of their own in the settings
+  let momentsOff = ['football:challenge'];
+  const SWITCHES = {opp: 'celebrate_opp', 'football:first': 'first_downs', 'football:flag': 'flags', 'football:challenge': 'flags'};
+  const isOn = (k) => (!SWITCHES[k] || !!cfg[SWITCHES[k]]) && !momentsOff.includes(k);
+  const setOn = (k, on) => {
+    const sw = SWITCHES[k], partners = Object.keys(SWITCHES).filter((x) => sw && SWITCHES[x] === sw && x !== k);
+    let off = momentsOff.filter((x) => x !== k);
+    if (on) {
+      if (sw && !cfg[sw]) { cfg[sw] = true; off.push(...partners.filter((x) => !off.includes(x))); }
+    } else if (sw && partners.every((x) => off.includes(x))) { cfg[sw] = false; off = off.filter((x) => !partners.includes(x)); }
+    else off.push(k);
+    momentsOff = off;
+  };
   let rules = {bed: {ids: ['binary_sensor.bed_my_side', 'binary_sensor.bed_partner_side'], need: 'all'}, vacation: 'input_boolean.vacation_mode',
     limelight: true, quiet: {primary_bedroom: {from: '22:00', to: '07:00'}, kids_room: {from: '19:30', to: '07:30'}}};
   let pausedUntil = null;
@@ -195,8 +208,9 @@ export function createMock() {
     M('opp', 'Their score', 'Every game', 'glow', 'nfl', 'opp_td'), M('win', 'Win', 'Every game', 'victory', 'nfl', 'win_short'),
     M('loss', 'Loss', 'Every game', 'fadeout', 'nfl', 'loss'),
   ];
+  const momentsNow = () => MOMENTS.map((m) => ({...m, show: chosen[m.key] || null, on: isOn(m.key), left_out: leftOut[m.key] || []}));
   const celebrations = async () => ({
-    moments: MOMENTS.map((m) => ({...m, show: chosen[m.key] || null, left_out: leftOut[m.key] || []})),
+    moments: momentsNow(),
     shows: [...(await presets), ...mine],
     palettes: [{key: 'nfl:CIN', name: 'Cincinnati Bengals', primary: '#ff5014', secondary: '#ffffff'},
       {key: 'nhl:DET', name: 'Detroit Red Wings', primary: '#ff1430', secondary: '#ffffff'},
@@ -230,7 +244,7 @@ export function createMock() {
       clock: `${Math.floor(Math.max(0, clock - (now - t0)) / 60)}:${String(Math.floor(Math.max(0, clock - (now - t0)) % 60)).padStart(2, '0')} - 3rd`};
     const picked = Object.keys(roles).length;
     return {
-      version: '2.0.0b7', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
+      version: '2.0.0b8', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
       feed_lag: 7, last_score: `+7 (${us}-${them})`, ago: Math.round(now - lastScoreAt), hist: hist().map(([a, c, p]) => [a, c, p]),
       muted: false, skipped: null, paused_until: pausedUntil,
       rules: (() => { const n = ruleNow(); return {hold: n.hold, vacation: n.vacation ? 'Vacation mode' : null, quiet: n.quiet_rooms.map((a) => AREAS.find((x) => x.id === a)?.name || a),
@@ -276,8 +290,10 @@ export function createMock() {
     identify: () => ({}),
     sound: (b) => { Object.assign(cfg.sound, b); return {}; },
     celebrations: (b) => {
+      if ('on' in b) setOn(b.moment, !!b.on);
       if ('show' in b) { if (b.show) chosen[b.moment] = b.show; else delete chosen[b.moment]; }
       if ('left_out' in b) { if (b.left_out?.length) leftOut[b.moment] = [...b.left_out]; else delete leftOut[b.moment]; }
+      if ('on' in b) return {moments: momentsNow()};
       return {};
     },
     map: (b) => { lightMap = JSON.parse(JSON.stringify(b.map)); return {map: lightMap}; },

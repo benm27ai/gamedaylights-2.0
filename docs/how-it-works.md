@@ -248,7 +248,14 @@ and nothing follows, the light goes off (or back) over 0.4 s, if there are at le
 block. A lane with no blocks at all leaves its lights alone whichever you pick, which is how a light sits
 a celebration out: the crossed-out eye on a light's row gives it an empty lane of its own.
 
-**Celebrations** in the sidebar picks one for each moment and opens any of them in the timeline editor:
+**Celebrations** in the sidebar has a tab for each sport you follow, then **Every game** (their score,
+win, loss) and the **Library**. Each moment there has a switch: off, nothing plays for it and the lights
+carry on as they were (the engine skips it, and logs why; the test buttons still play it). Their score,
+first downs and flags also follow their switches on the Teams page, and the two stay in step: switch on a
+challenge flag and the Teams page's flag switch comes on with it, while the penalty flag stays off. The
+moments switched off are kept in `moments_off`.
+
+Pick a celebration for each moment, or open any of them in the timeline editor:
 drag blocks to move them, drag their edges to resize, double-click a lane to add one, preview it on
 your own lights in the page, and **Play on my lights** to try it for real. Drag a block onto another row
 to copy it there (Alt, or Option on a Mac, moves it instead): it lands where you drop it, over what's

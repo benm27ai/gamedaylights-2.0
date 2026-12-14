@@ -149,6 +149,12 @@ export function render(root, {params, go}) {
     h('optgroup', {label: 'Built in'}, built.map(opt)));
   }
 
+  // A tab per sport you follow, then "Every game", then the library of celebrations. Each moment has a switch:
+  // off, nothing plays for it and the lights carry on as they were.
+  let tab = localStorage.getItem('gdl.cb.tab') || '';
+  const LIB = 'library';
+  const tabId = (id) => 'cb-tab-' + id.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
   function drawList() {
     const p = pal();
     const groups = [];
@@ -157,49 +163,129 @@ export function render(root, {params, go}) {
       if (!g) groups.push(g = {name: m.group, items: []});
       g.items.push(m);
     }
-    const usedFor = (s) => [...new Set(data.moments.filter((m) => shownFor(m)?.id === s.id).map((m) => m.label))];
-    const card = (s) => {
-      const used = usedFor(s);
-      return h('a', {class: 'cb-card', href: `#/celebrations/edit/${s.id}`},
-        thumb(s, p),
-        h('div', {class: 'cb-card-body'},
-          h('div', {class: 'cb-card-top'}, h('b', null, s.name),
-            h('span', {class: ['badge', s.builtin ? '' : 'ok']}, s.builtin ? 'Built in' : 'Yours')),
-          h('div', {class: 'cb-card-meta mono'}, s.length ? secs(s.length) : '—', s.loop ? ' · repeats' : '', s.end === 'hold' ? ' · stays' : ''),
-          s.about ? h('p', {class: 'hint'}, s.about) : null,
-          used.length ? h('div', {class: 'cb-used'}, icon('check', 13, 2.2), h('span', null, used.slice(0, 3).join(', ') + (used.length > 3 ? ` +${used.length - 3}` : ''))) : null));
+    const tabs = [...groups.map((g) => ({id: g.name, name: g.name, g})), {id: LIB, name: 'Library'}];
+    const cur = tabs.find((t) => t.id === tab) || tabs[0];
+    const pick = (id) => {
+      tab = id;
+      localStorage.setItem('gdl.cb.tab', id);
+      drawList();
+      root.querySelector('.cb-tab[aria-selected="true"]')?.focus({preventScroll: true});
     };
+
+    const tabBar = h('div', {class: 'cb-tabs', role: 'tablist', 'aria-label': 'Celebrations by sport', onKeydown: (e) => {
+      const i = tabs.indexOf(cur);
+      const to = {ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1}[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      pick(tabs[(to + tabs.length) % tabs.length].id);
+    }});
+    const drawTabs = () => mount(tabBar, tabs.map((t) => {
+      const n = t.g?.items.length, on = t.g?.items.filter((m) => m.on).length;
+      const count = t.g ? (on < n ? `${on}/${n}` : null) : String(data.shows.filter((s) => s.id !== 'none').length);
+      return h('button', {type: 'button', role: 'tab', id: tabId(t.id), class: ['cb-tab', !t.g && 'lib'], 'aria-selected': String(t === cur),
+        'aria-controls': 'cb-tabpanel', tabindex: t === cur ? '0' : '-1', title: t.g && on < n ? `${on} of ${n} moments on` : null, onClick: () => pick(t.id)},
+      t.g ? null : icon('layers', 15), h('span', null, t.name), count ? h('span', {class: 'cb-tab-n num'}, count) : null);
+    }));
+    drawTabs();
+
     const noLights = !haLights().length;
     mount(root, h('div', {class: 'page cb-page'},
       h('div', {class: 'page-head'},
         h('div', {class: 'titles'},
           h('div', {class: 'eyebrow'}, 'What the lights do'),
           h('h1', {class: 'h1'}, 'Celebrations'),
-          h('p', {class: 'prose small'}, 'Pick a celebration for each moment, or make your own on the timeline. Every change fades on the bulb itself, and nothing flashes faster than about once a second.')),
+          h('p', {class: 'prose small'}, 'Pick what plays for each moment, or switch a moment off. Every change fades on the bulb itself, and nothing flashes faster than about once a second.')),
         h('div', {class: 'actions'}, palPicker(),
           h('a', {class: 'btn btn-primary', href: '#/celebrations/new'}, icon('plus', 16, 2), 'New celebration'))),
       data.error ? h('div', {class: 'notice bad', style: 'margin-bottom:16px'}, icon('alert', 16), h('div', null, data.error)) : null,
       noLights ? h('div', {class: 'notice', style: 'margin-bottom:16px'}, icon('info', 16),
         h('div', null, 'No lights are picked yet, so celebrations have nothing to play on. ', h('a', {href: '#/lights'}, 'Pick your lights'), '.')) : null,
-      h('div', {class: 'cb-layout'},
-        h('section', {class: 'panel cb-moments'},
-          h('div', {class: 'panel-head'}, h('div', {class: 'h2'}, 'When something happens')),
-          h('div', {class: 'panel-body'}, groups.map((g) => h('div', {class: 'cb-group'},
-            h('div', {class: 'eyebrow'}, g.name),
-            g.items.map((m) => {
-              const s = shownFor(m);
-              return h('div', {class: 'cb-moment'},
-                h('div', {class: 'cb-m-text'}, h('b', null, m.label),
-                  s ? h('div', {class: 'cb-m-strip'}, s.lanes.team.map((c) => clipFill(c, p, s.length))) : null),
-                momentSelect(m),
-                lightsChip(m),
-                h('button', {class: 'btn btn-ghost btn-icon btn-sm', title: `Try it: plays the ${m.label.toLowerCase()} on your lights`,
-                  'aria-label': `Try ${m.label}`, onClick: () => act('play', m.try)}, icon('play', 15)));
-            }))))),
-        h('section', {class: 'cb-library'},
-          h('div', {class: 'cb-lib-head'}, h('div', {class: 'h2'}, 'Celebrations'),
-            h('span', {class: 'hint'}, 'Open one to see it on the timeline. Built-in ones are saved as your own copy.')),
-          h('div', {class: 'cb-cards'}, data.shows.filter((s) => s.id !== 'none').map(card))))));
+      tabBar,
+      h('div', {class: 'cb-tabpanel', id: 'cb-tabpanel', role: 'tabpanel', 'aria-labelledby': tabId(cur.id)},
+        cur.g ? sportPanel(cur.g, p, drawTabs) : library(p),
+        !groups.length ? h('div', {class: 'notice', style: 'margin-top:16px'}, icon('info', 16),
+          h('div', null, 'Follow a team to pick what plays when it scores. ', h('a', {href: '#/teams'}, 'Your teams'), '.')) : null)));
+  }
+
+  /** One sport's moments: a switch, what plays, which lights join in, open it on the timeline, try it. */
+  function sportPanel(g, p, drawTabs) {
+    const every = g.name === 'Every game';
+    const row = (m) => {
+      const s = shownFor(m);
+      const sub = h('span', {class: 'cb-m-sub'});
+      const el = h('div', {class: 'cb-moment', dataset: {key: m.key}},
+        h('label', {class: 'switch cb-m-switch', title: m.on ? `On: plays a celebration for ${m.label.toLowerCase()}` : 'Off: nothing plays'},
+          h('input', {type: 'checkbox', role: 'switch', checked: m.on, 'aria-label': m.label, onChange: (e) => setOn(m, e.target.checked)}),
+          h('span', {class: 'track'})),
+        h('div', {class: 'cb-m-text'}, h('b', null, m.label), sub),
+        h('div', {class: 'cb-m-mini', 'aria-hidden': 'true', title: s?.name}, s ? s.lanes.team.map((c) => clipFill(c, p, s.length)) : null),
+        momentSelect(m),
+        lightsChip(m),
+        s ? h('a', {class: 'btn btn-ghost btn-icon btn-sm cb-m-edit', href: `#/celebrations/edit/${s.id}`, title: `Open ${s.name} on the timeline`,
+          'aria-label': `Open ${s.name} on the timeline`}, icon('edit', 15)) : h('span'),
+        h('button', {class: 'btn btn-ghost btn-icon btn-sm cb-m-try', title: `Try it: plays the ${m.label.toLowerCase()} on your lights`,
+          'aria-label': `Try ${m.label}`, onClick: () => act('play', m.try)}, icon('play', 15)));
+      const paint = () => {
+        el.classList.toggle('off', !m.on);
+        el.querySelector('input').checked = m.on;
+        mount(sub, m.on ? null : 'Off · the lights carry on as they were');
+      };
+      paint();
+      rows.set(m.key, paint);
+      return el;
+    };
+    const rows = new Map();
+    const countEl = h('span', {class: 'cb-sport-n hint num'});
+    const recount = () => { drawTabs(); mount(countEl, `${g.items.filter((m) => m.on).length} of ${g.items.length} on`); };
+    async function setOn(m, on) {
+      m.on = on;
+      rows.get(m.key)?.();
+      recount();
+      const j = await act('celebrations', {moment: m.key, on});
+      if (!j) { m.on = !on; rows.get(m.key)?.(); recount(); return; }
+      // a flag and a challenge share one switch in the team settings, so one can bring the other along
+      for (const x of j.moments || []) {
+        const y = data.moments.find((k) => k.key === x.key);
+        if (y && y.on !== x.on) { y.on = x.on; rows.get(y.key)?.(); }
+      }
+      recount();
+    }
+    recount();
+    return h('section', {class: 'panel cb-sport'},
+      h('div', {class: 'cb-sport-head'},
+        h('div', {class: 'titles'}, h('div', {class: 'h2'}, every ? 'Every game' : g.name),
+          h('p', {class: 'hint'}, every ? 'Whatever the sport, for every team you follow.' : `When one of your ${g.name.toLowerCase()} teams does it.`)),
+        countEl),
+      h('div', {class: 'cb-m-head', 'aria-hidden': 'true'}, h('span', {class: 'c-moment'}, 'Moment'), h('span', {class: 'c-plays'}, 'Celebration'),
+        allLights().length ? h('span', {class: 'c-lights'}, 'Lights') : null),
+      h('div', {class: 'cb-moment-list'}, g.items.map(row)));
+  }
+
+  /** Every celebration: yours first, then the built-in ones. */
+  function library(p) {
+    const usedFor = (s) => [...new Set(data.moments.filter((m) => m.on && shownFor(m)?.id === s.id).map((m) => m.label))];
+    const card = (s) => {
+      const used = usedFor(s);
+      return h('a', {class: 'cb-card', href: `#/celebrations/edit/${s.id}`},
+        thumb(s, p),
+        h('div', {class: 'cb-card-body'},
+          h('div', {class: 'cb-card-top'}, h('b', null, s.name),
+            h('span', {class: 'cb-card-meta mono'}, s.length ? secs(s.length) : '—', s.loop ? ' · repeats' : '', s.end === 'hold' ? ' · stays' : '')),
+          s.about ? h('p', {class: 'hint'}, s.about) : null,
+          used.length ? h('div', {class: 'cb-used'}, icon('check', 13, 2.2), h('span', null, used.slice(0, 3).join(', ') + (used.length > 3 ? ` +${used.length - 3}` : ''))) : null));
+    };
+    const mine = data.shows.filter((s) => !s.builtin), built = data.shows.filter((s) => s.builtin && s.id !== 'none');
+    return h('div', {class: 'cb-lib'},
+      h('section', null,
+        h('div', {class: 'cb-lib-head'}, h('div', {class: 'h2'}, 'Yours'), h('span', {class: 'hint'}, mine.length ? plural(mine.length, 'celebration') : 'Nothing of your own yet.')),
+        h('div', {class: 'cb-cards'}, mine.map(card),
+          h('a', {class: 'cb-card cb-card-new', href: '#/celebrations/new'},
+            h('span', {class: 'cb-new-ic'}, icon('plus', 18, 2)), h('b', null, 'New celebration'),
+            h('span', {class: 'hint'}, 'Lay out blocks on a timeline, a row per light.')))),
+      h('section', null,
+        h('div', {class: 'cb-lib-head'}, h('div', {class: 'h2'}, 'Built in'),
+          h('span', {class: 'hint'}, 'Open one to see it on the timeline. Your changes are saved as your own copy.')),
+        h('div', {class: 'cb-cards'}, built.map(card))));
   }
 
   // ---------------------------------------------------------------- which lights join in, per moment

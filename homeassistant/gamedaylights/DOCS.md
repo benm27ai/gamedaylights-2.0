@@ -32,8 +32,11 @@ to zoom the timeline.
 A **Who has the ball** role (football) shows your colours while your team has the ball and the other
 team's while they do.
 
+The **Celebrations** page has a tab for each sport you follow, then **Every game** and the **Library**.
+Each moment has a switch: off, nothing plays for it and the lights carry on as they were.
+
 Football teams get a short, calm celebration on each of their first downs (**Chains**). Change it on the
-Celebrations page, or turn first downs off in **Teams > Every game**.
+Celebrations page, or switch first downs off there or in **Teams > Every game**.
 
 Groups are hidden in the light picker by default, so no bulb is driven twice (once on its own and once
 through a group); turn on **Groups** to pick them. Switches (a plug with a goal lamp on it, say) are

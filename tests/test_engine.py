@@ -5,7 +5,7 @@ import time
 import unittest
 from pathlib import Path
 
-from gamedaylights import engine as eng
+from gamedaylights import engine as eng, shows
 from gamedaylights.config import Config, State
 from gamedaylights.leagues import LEAGUES, NFL
 from gamedaylights.leagues.espn import Play
@@ -178,6 +178,15 @@ class TestTeamSettings(unittest.TestCase):
         script = [(0, "pre", 0, 0, False), (0.5, "in", 0, 0, False), (1.0, "post", 1, 1, True, True)]
         _, played, _ = self.run_game(cfg, state, script, secs=8)
         self.assertEqual([k for _, k in played][-1:], ["win"], played)
+    def test_switched_off_moments_dont_play(self):
+        cfg, state = self.setup_cfg()
+        shows.set_on(cfg, "football:kickoff", False)
+        shows.set_on(cfg, "win", False)
+        script = [(0, "pre", 0, 0, False), (0.5, "in", 0, 0, False), (1.5, "in", 7, 0, False),
+                  (2.5, "post", 7, 0, True)]
+        e, played, _ = self.run_game(cfg, state, script, secs=6)
+        self.assertEqual([k for _, k in played], ["td"], played)   # no kickoff, no win: the touchdown still plays
+
     def test_skip_next_game_and_pause(self):
         cfg, state = self.setup_cfg()
         script = [(0, "pre", 0, 0, False), (0.5, "in", 0, 0, False), (1.5, "in", 7, 0, False),
