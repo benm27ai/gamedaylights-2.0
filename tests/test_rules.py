@@ -135,7 +135,7 @@ class TestGameWithRules(unittest.TestCase):
         e = eng.Engine(cfg, state)
         setup(e)
         played = []
-        e.play = lambda league, kind, pal, home: played.append(kind)
+        e.play = lambda league, kind, pal, home, *a, **k: played.append(kind)
         try:
             threading.Thread(target=e.run, daemon=True).start()
             time.sleep(secs)

@@ -19,8 +19,10 @@ import json
 import random
 import threading
 import time
+from pathlib import Path
 
 from . import colors, drivers, lightmap, rules, shows, sounds
+from .activity import Activity
 from .effects import THEME_LENGTH, THEMES, Bars, Effect, Show, visualizer
 from .config import data_dir
 from .leagues import LEAGUES, league_of
@@ -38,12 +40,13 @@ class Engine:
         self.requests = collections.deque()
         self.lock = threading.RLock()
         self.status = {"game": None, "last_score_at": None, "last_score": "", "hist": [], "taps": [],
-                       "cal_msg": "", "theme_now": None, "playing": None, "ball": None}
+                       "cal_msg": "", "theme_now": None, "playing": None, "ball": None, "others": []}
         self.devices, self.pixels, self.scenes, self.shows = [], [], [], {}
         self.adopted, self.kept = set(), set()   # device ids the last reload handed over / left as they were
         self.ball_pal, self.ball_shown = None, True   # who has the ball: that team's colours, and whether shown
         self.reload = True
         self.recolour = False   # you changed a team's colours: a game on now takes them at once
+        self.activity = Activity(Path(state.path).parent / "activity.json")   # what the lights did (activity.py)
         colors.custom_from(lambda: cfg.get("team_colors") or {})
         self.theme = {"on": False, "cur": None, "since": 0, "t0": 0}
         self.next_start_retry = 0
@@ -128,12 +131,33 @@ class Engine:
                 if d.ok and d.kind == "pixels":
                     self.shows[d.id] = Show(d)
 
-    @staticmethod
-    def safe(fn, *a):
+    def safe(self, fn, *a):
         try:
             return fn(*a)
         except Exception as e:
             log(f"device error ({getattr(fn, '__qualname__', fn)}): {type(e).__name__}: {e}")
+            dev = getattr(fn, "__self__", None)
+            self.note("problem", f"{getattr(dev, 'name', None) or 'A device'} didn't answer", f"{type(e).__name__}: {e}"[:160])
+
+    def note(self, kind, text, detail="", **extra):
+        """Put it in the activity log (activity.py): what the lights did, and what didn't play and why."""
+        try:
+            return self.activity.add(kind, text, detail, **extra)
+        except Exception as e:
+            log("activity:", e)
+            return None
+
+    @staticmethod
+    def label(league, kind):
+        """A moment's name: "Touchdown", "Their field goal", "First down"."""
+        try:
+            return league.effect(kind).label or kind
+        except Exception:
+            return {"ball": "Our ball", "opp_ball": "Their ball", "first": "First down"}.get(kind, kind.replace("_", " ").capitalize())
+
+    def score_line(self):
+        g = self.status.get("game")
+        return f"{g['abbr']} {g['us']}\u2013{g['them']} {g['opp_abbr']}" if g else ""
 
     # ---------- house rules ----------
     def ha_config(self):
@@ -141,18 +165,22 @@ class Engine:
         return next((d for d in self.cfg["devices"] if d["type"] == "homeassistant" and d.get("enabled", True)
                      and d.get("key")), None)
 
-    def hold(self, kind, max_age=6.0):
+    def hold(self, kind, max_age=6.0, league=None):
         """Why house rules hold this celebration back right now (everyone's in bed, a Limelight show), or None."""
         why = self.rules.check(max_age)["hold"]
         if why:
             self.held = {"what": kind, "why": why, "at": time.time()}
             log(f"{kind}: held back by house rules ({why})")
+            self.note("held", f"{self.label(league, kind) if league else kind} held back", f"House rules: {why}",
+                      score=self.score_line() or None)
         return why
 
     def switched_off(self, league, kind):
         """Whether this moment is switched off on the Celebrations page (then it doesn't play; tests still do)."""
         if shows.moment_key(league, kind) in (self.cfg.get("moments_off") or []):
             log(f"{kind}: switched off on the Celebrations page")
+            self.note("off", f"{self.label(league, kind)} didn't play", "Switched off on the Celebrations page",
+                      score=self.score_line() or None)
             return True
         return False
 
@@ -160,6 +188,13 @@ class Engine:
         """Hand quiet rooms' lights back (and take them again once their quiet time is over)."""
         q = set(self.rules.check(max_age)["quiet"])
         if q != self.quiet:
+            if self.status.get("game") and any(d.active for d in self.scenes):
+                rooms = self.rules.detail.get("rooms") or {}
+                name = lambda ids: ", ".join(sorted(rooms.get(a, a.replace("_", " ").capitalize()) for a in ids))
+                if q - self.quiet:
+                    self.note("quiet", f"Quiet now: {name(q - self.quiet)}", "House rules: its lights went back to how they were")
+                if self.quiet - q:
+                    self.note("quiet", f"Quiet time over: {name(self.quiet - q)}", "Its lights are back in team colours")
             self.quiet = q
             for d in self.scenes:
                 if hasattr(d, "set_quiet"):
@@ -300,9 +335,11 @@ class Engine:
         return True
 
     # ---------- effects ----------
-    def play(self, league, kind, pal, home):
+    def play(self, league, kind, pal, home, source="game", back=False):
         """Run one event on every device, in `pal` colours, then back to `home`: the pixel animation on
-        Twinkly and the preview, the celebration chosen for this moment (shows.py) on Home Assistant lights."""
+        Twinkly and the preview, the celebration chosen for this moment (shows.py) on Home Assistant lights.
+        source: "game" (a moment in a game), "test" (a test button) or "" (not logged); back: the lights are
+        taken for this one only, and go back to how they were after it (for the activity log)."""
         eff = league.effect(kind)
         pal = eff.palette(pal)
         show = shows.for_event(self.cfg, league, kind)
@@ -312,6 +349,14 @@ class Engine:
         if any(d.ok and d.active and d.id not in skip for d in self.pixels):
             length = max(length, eff.length)
         log(f"playing {kind}: {show['name']} ({length:.0f}s)" + (f", {len(skip)} light(s) sitting it out" if skip else ""))
+        entry = None
+        if source:
+            sat = sum(1 for i in skip if "." in i or any(d.id == i for d in self.pixels))
+            bits = [show["name"], f"{length:.0f} s", f"{sat} light{'s' if sat != 1 else ''} sat it out" if sat else None,
+                    "then back to how they were" if back else None]
+            entry = self.note("celebration" if source == "game" else "test", self.label(league, kind),
+                              " \u00b7 ".join(b for b in bits if b), show=show["name"], moment=shows.moment_key(league, kind),
+                              score=self.score_line() if source == "game" else None, test=source == "test" or None)
         self.sound(league, kind, eff)
         self.status["playing"] = eff.label or kind
         self.keepalive(force=True)
@@ -323,6 +368,8 @@ class Engine:
         done = self.frames(eff.pixels, length, start, start + length)
         if not done:
             log(f"{kind} interrupted")
+            if entry:
+                self.activity.update(entry, detail=entry["detail"] + " \u00b7 cut short", cut=True)
             for d in self.scenes:
                 self.safe(d.interrupt)
         self.sitting_out = set()
@@ -385,6 +432,11 @@ class Engine:
             time.sleep(1.2)   # let them settle into the team colours first
         length = min(30.0, show["length"] * (2 if show["loop"] else 1))   # a looping one: twice round
         self.status["playing"] = show["name"]
+        who = (g["abbr"] if game_id and g else key.split(":", 1)[-1] if key else None)
+        entry = self.note("try", f"Play on my lights: {show['name']}",
+                          " \u00b7 ".join(b for b in [f"In {who}\u2019s colours" if who else None, f"{length:.0f} s",
+                                                     "then back to how they were" if borrow else "then back to team colours"] if b),
+                          show=show["name"])
         eff = Effect("pulse", length, label=show["name"])
         for d in self.scenes:
             if d.ok and d.active:
@@ -397,6 +449,8 @@ class Engine:
             if self.requests:
                 for d in self.scenes:
                     self.safe(d.interrupt)
+                if entry:
+                    self.activity.update(entry, detail=entry["detail"] + " \u00b7 cut short", cut=True)
                 break
             time.sleep(0.1)
         self.status["playing"] = None
@@ -458,19 +512,30 @@ class Engine:
             p = None
         return bool(p) or bool(self.rules.check(max_age)["vacation"])
 
-    def pick(self, games, now, current):
+    def on_now(self, games, now):
+        """Your games the lights could follow now: live, or starting within the pregame window."""
+        pre = self.cfg["pregame_minutes"] * 60
+        return [g for g in games if g["state"] == "in" or (g["state"] == "pre" and g["start"] - now < pre)]
+
+    def sport_on(self, g):
+        return g["league"] not in LEAGUES or shows.sport(self.cfg, LEAGUES[g["league"]])["on"]
+
+    def pick(self, games, now, current, prefer=None):
+        """The game the lights follow: the one they're on while ESPN lists it, else the one you switched to
+        (prefer), else your highest-ranked game that's on."""
         if self.paused():
             return None
         if current:
             same = [g for g in games if g["id"] == current]
             if same:
                 return same[0]
-        pre = self.cfg["pregame_minutes"] * 60
-        live = [g for g in games if g["state"] == "in" or (g["state"] == "pre" and g["start"] - now < pre)]
+        live = self.on_now(games, now)
+        chosen = [g for g in live if g["id"] == prefer] if prefer else []
+        if chosen:
+            return chosen[0]
         live = [g for g in live if g["id"] != self.state["muted"]]
         # a game in a sport that's switched off only when nothing else is on (the Game page still shows it)
-        off = lambda g: g["league"] in LEAGUES and not shows.sport(self.cfg, LEAGUES[g["league"]])["on"]
-        return sorted(live, key=lambda g: (off(g), g["rank"]))[0] if live else None
+        return sorted(live, key=lambda g: (not self.sport_on(g), g["rank"]))[0] if live else None
 
     def match_taps(self, game):
         """Match calibration taps to the play-by-play once ESPN has posted those plays."""
@@ -562,6 +627,9 @@ class Engine:
         standby = False   # a game is on but a Limelight show has the lights: take them when it's over
         look = True       # this game's team look (the sport's "During the game"); off: as they are between moments
         tests = set()     # queued moments that came from a test button: house rules don't hold those
+        prefer = None     # a game you switched to from the Game page (picked at the next scoreboard)
+        why = None        # why the lights are moving to another game, for the activity log
+        handoff = False   # moving from one game to another: the lights go straight to the new colours
         while True:
             now = time.time()
             if self.reload:
@@ -586,6 +654,7 @@ class Engine:
                     if side and self.ball_pal is not None:
                         self.possession(side, home if side == "us" else opp_pal)
                     log(f"team colours changed: {cur['team']} vs {cur['opp']} in their new colours")
+                    self.note("look", "Team colours changed", f"{cur['abbr']} vs {cur['opp_abbr']} in their new colours, now")
             self.retry_failed()
 
             # ---- requests from the phone page ----
@@ -598,13 +667,22 @@ class Engine:
                     self.state.update(muted=game_id)
                     queue.clear(); self.release(); game_id, win_until, self.status["game"] = None, 0, None
                     log("lights off for this game (from phone)")
+                    self.note("away", "Lights off for this game", "From the app: the lights went back to how they were")
                 elif r == "unmute":
                     self.state.update(muted=None); next_poll = 0
+                elif r.startswith("switch:"):   # follow another of your games that's on now
+                    to = r[7:]
+                    if to and to != game_id:
+                        if to == self.state["muted"]:
+                            self.state.update(muted=None)
+                        prefer, why, next_poll = to, "You switched games in the app", 0
+                        log(f"switching to game {to} (from phone)")
                 elif r == "skip":   # skip the next game (or the one on now) without waiting for it to start
                     nxt = game_id or (self.status.get("next_game") or {}).get("id")
                     if nxt:
                         self.state.update(muted=nxt)
                         log(f"skipping game {nxt} (from phone)")
+                        self.note("away", "Skipping the next game" if not game_id else "Skipping this game", "From the app")
                         if game_id:
                             queue.clear(); self.release(); game_id, win_until, self.status["game"] = None, 0, None
                 elif r.startswith("pause:"):
@@ -612,9 +690,11 @@ class Engine:
                     self.state.update(paused_until=-1 if secs < 0 else time.time() + secs)
                     queue.clear(); self.release(); game_id, win_until, self.status["game"] = None, 0, None
                     log("paused from phone " + ("until resumed" if secs < 0 else f"for {secs / 3600:.0f} h"))
+                    self.note("away", "Vacation mode on", "Until you turn it off" if secs < 0 else f"For {secs / 3600:.0f} hours")
                 elif r == "resume":
                     self.state.update(paused_until=None); next_poll = 0
                     log("resumed from phone")
+                    self.note("away", "Vacation mode off", "Game lights and themes are back")
                 elif r == "stop":
                     log("animation stopped from phone")
                 elif r == "demo":
@@ -648,7 +728,7 @@ class Engine:
                         self.take_over(brief=True)
                         for d in self.scenes:
                             self.safe(d.team, pal)
-                        self.settle(self.play(lg, kind, opp if kind.startswith("opp_") else pal, pal))
+                        self.settle(self.play(lg, kind, opp if kind.startswith("opp_") else pal, pal, "test", back=True))
                         self.release(pixels=not self.theme["on"])   # a theme keeps the tree: no blink back to its own mode
 
             # ---- scoreboard ----
@@ -662,12 +742,36 @@ class Engine:
                 cur = self.status["game"]
                 if game_id and self.paused():   # Home Assistant's vacation switch went on mid-game
                     log("vacation mode: game lights off")
+                    self.note("back", "Lights back to how they were", "Vacation mode came on in Home Assistant")
                     queue.clear(); self.release(); game_id, win_until, self.status["game"] = None, 0, None
                     standby, cur = False, None
                 if game_id and cur and cur["team"] not in self.wanted():
                     log(f"{cur['team']} unticked: game lights off")
+                    self.note("back", "Lights back to how they were", f"{cur['abbr']} isn\u2019t one of your teams any more")
                     queue.clear(); self.release(); game_id, win_until, self.status["game"] = None, 0, None
                     g = self.pick(games, now, None)
+                # ---- another of your games: one you switched to, or the next one on once this one's over ----
+                target = None
+                if prefer and prefer != game_id:
+                    target = self.pick(games, now, None, prefer)
+                    if not target or target["id"] != prefer:
+                        log(f"game {prefer} isn't on any more: the lights stay where they are")
+                        target, why = None, None
+                    prefer = None
+                elif (game_id and finished and g and g["id"] == game_id
+                      and not any(k in ("win", "win_short", "loss") for _, k in queue)):   # its result has played
+                    nxt = self.pick(games, now, None)
+                    if nxt and nxt["id"] != game_id and self.sport_on(nxt):
+                        target = nxt
+                        why = f"{g['abbr'] or 'The last'}\u2019s game is over and {nxt['abbr']}\u2019s is on"
+                if target:
+                    if game_id:
+                        was = self.status["game"] or g
+                        log(f"switching games: {was['team']} -> {target['team']} ({why})")
+                        queue.clear(); pending.clear(); tests.clear(); self.possession(None, None)
+                        game_id, win_until, self.status["game"], standby = None, 0, None, False
+                        handoff = True
+                    g = target
                 if g and g["id"] != game_id and g["state"] in ("pre", "in"):
                     game_id, finished, league = g["id"], False, LEAGUES[g["league"]]
                     prev_g, memo = g, {}   # scores already on the board when we start aren't new
@@ -692,27 +796,39 @@ class Engine:
                     self.use(home)
                     standby = False
                     look = mode == "all" and sp["look"]
+                    day = f"{'Now following' if why else 'Game day:'} {g['abbr']} vs {g['opp_abbr']}"
+                    because = f"{why}. " if why else ""
+                    fam = shows.FAMILY_NAMES.get(shows.family(league), shows.family(league).title())
                     if mode == "off":
                         log(f"game day: {g['team']} vs {g['opp']}, {shows.family(league)} is off: the lights stay as they are")
+                        self.note("game", day, f"{because}{fam} is switched off: the lights stay as they are")
+                        if handoff:
+                            self.release()
                     elif not look:
                         log(f"game day: {g['team']} vs {g['opp']}, the lights stay as they are until something happens")
+                        self.note("game", day, f"{because}Team colours are off for {fam.lower()}: the lights stay as they are until something happens")
+                        if handoff and not self.theme["on"]:
+                            self.release()
                     elif self.limelight_on():
                         standby = True
                         log(f"game day: {g['team']} vs {g['opp']}, waiting for the Limelight show to finish")
-                        if self.theme["on"]:
+                        self.note("game", day, f"{because}Waiting for the Limelight show to finish, then team colours")
+                        if self.theme["on"] or handoff:
                             self.release()
                     else:
                         log(f"game day: {g['team']} vs {g['opp']}, lights on")
-                        self.fade_out()   # from the theme into team colours
-                        if self.theme["on"]:   # the theme already saved each light's real state: keep the lights
+                        self.note("look", day, f"{because}Team colours on")
+                        self.fade_out()   # from the theme (or the last game) into team colours
+                        if self.theme["on"] or handoff:   # the lights' real state is already saved: keep them
                             self.theme["on"], self.status["theme_now"] = False, None
-                            for d in self.pixels:   # (only the ones picked for this team)
+                            for d in self.devices:   # (only the ones picked for this team)
                                 if d.active and ids is not None and d.id not in ids:
                                     self.safe(d.release)
                         self.apply_quiet(0)
                         self.take_over(ids=ids)
                         for d in self.scenes:
                             self.safe(d.team, home)
+                    why, handoff = None, False
                 if g and g["id"] == game_id:
                     self.status["game"] = g
                     lid = league.id
@@ -803,12 +919,19 @@ class Engine:
                         finished = True
                         won = g["won"] if g.get("won") is not None else g["us"] > g["them"]   # a draw fades out like a loss
                         log(f"final {g['us']}-{g['them']}: {'WIN' if won else 'draw' if g['us'] == g['them'] else 'loss'}")
+                        self.note("game", f"Final: {g['abbr']} {g['us']}\u2013{g['them']} {g['opp_abbr']}",
+                                  "A win" if won else "A draw" if g["us"] == g["them"] else "A loss")
                         if mode == "all":
                             queue.append((now + delay + 5, win_kind if won else "loss"))
                         else:   # the sport is off: nothing to show
                             game_id, self.status["game"] = None, None
                 elif not game_id:
                     self.status["game"] = g
+                if handoff:   # (the game it was moving to wasn't there after all)
+                    self.release(); handoff, why = False, None
+                # your other games on now: the Game page offers to switch to one
+                shown = (self.status["game"] or {}).get("id")
+                self.status["others"] = [] if self.paused() else [x for x in self.on_now(games, now) if x["id"] != shown]
 
             if game_id and mode == "all" and look:
                 self.ball_switched()
@@ -827,12 +950,14 @@ class Engine:
                 look = want
                 if not look:
                     log("the team look is off: lights back to how they were")
+                    self.note("back", "Lights back to how they were", "Team colours switched off for this sport")
                     standby = False
                     self.release()
                 elif self.limelight_on():
                     standby = True
                 else:
                     log("the team look is on: team colours")
+                    self.note("look", "Team colours on", "Switched on for this sport mid-game")
                     self.fade_out()
                     self.apply_quiet(0)
                     self.take_over(ids=ids)
@@ -840,6 +965,7 @@ class Engine:
                         self.safe(d.team, home)
             if game_id and mode == "off" and finished:   # switched off after the final: the game's over for us
                 self.release(); game_id, win_until, self.status["game"] = None, 0, None
+                self.note("back", "Lights back to how they were", "The game\u2019s over")
 
             # ---- no game: theme or idle ----
             if game_id is None:
@@ -867,16 +993,17 @@ class Engine:
                         continue
                     if ends and item not in tests:
                         self.possession(None, None)
-                    if item not in tests and (self.switched_off(league, k) or self.hold(k)):
+                    if item not in tests and (self.switched_off(league, k) or self.hold(k, league=league)):
                         if ends:
                             game_id, self.status["game"] = None, None
                         continue
+                    src = "test" if item in tests else "game"
                     tests.discard(item)
                     self.apply_quiet(0)
                     self.take_over(ids=ids, brief=True)   # a running theme keeps the tree (its real state is already saved)
                     for d in self.scenes:
                         self.safe(d.team, home)
-                    self.settle(self.play(league, k, opp_pal if k.startswith("opp_") else home, home))
+                    self.settle(self.play(league, k, opp_pal if k.startswith("opp_") else home, home, src, back=True))
                     self.release(pixels=not self.theme["on"])
                     if ends:   # (in wins mode, anything else was a test button)
                         game_id, self.status["game"] = None, None
@@ -890,7 +1017,7 @@ class Engine:
                 if self.limelight_on():
                     while queue and queue[0][0] <= now:   # the moments it missed: held, like any other
                         item = queue.pop(0); tests.discard(item)
-                        self.hold(item[1], max_age=10)
+                        self.hold(item[1], max_age=10, league=league)
                         if item[1] in ("win", "win_short"):
                             win_until = time.time() + (1 if self.cfg["theme"] else self.cfg["after_win_hours"] * 3600)
                         elif item[1] == "loss":
@@ -901,6 +1028,7 @@ class Engine:
                     continue
                 standby = False
                 log("the Limelight show is over: game lights on")
+                self.note("look", "Team colours on", "The Limelight show is over")
                 self.fade_out()
                 self.apply_quiet(0)
                 self.take_over(ids=ids)
@@ -915,19 +1043,25 @@ class Engine:
                 if k in BALL:   # not a celebration: the lights showing who has the ball change colour
                     tests.discard(item)
                     self.possession("them" if theirs else "us", opp_pal if theirs else home)
+                    cur = self.status.get("game") or {}
+                    if self.ball_shown and any(getattr(d, "ball_ids", None) and d.active for d in self.scenes):
+                        self.note("ball", f"{cur.get('opp_abbr' if theirs else 'abbr') or ('Their' if theirs else 'Our')} ball",
+                                  "Who has the ball lights in their colours", score=self.score_line() or None)
                     continue
                 if k in ("win", "win_short", "loss") and item not in tests:
                     self.possession(None, None)   # the game's over: back to team colours
-                if item in tests or not (self.switched_off(league, k) or self.hold(k)):
-                    self.play(league, k, opp_pal if theirs else home, home)
+                if item in tests or not (self.switched_off(league, k) or self.hold(k, league=league)):
+                    self.play(league, k, opp_pal if theirs else home, home, "test" if item in tests else "game")
                 tests.discard(item)
                 if k in ("win", "win_short"):   # team colours for a while after a win, unless a theme is picked
                     win_until = time.time() + (1 if self.cfg["theme"] else self.cfg["after_win_hours"] * 3600)
                 elif k == "loss":
                     self.release(); game_id, self.status["game"] = None, None
+                    self.note("back", "Lights back to how they were", "The game\u2019s over")
                     continue
             if win_until and time.time() > win_until:
                 self.release(); game_id, win_until, self.status["game"] = None, 0, None
+                self.note("back", "Lights back to how they were", "After the win" + (", for the theme" if self.cfg["theme"] else ""))
                 continue
             self.keepalive()
             self.take_over(ids=ids)   # devices that came back / were added mid-game
@@ -940,6 +1074,7 @@ class Engine:
         if not th or not self.shows or self.paused():
             if self.theme["on"]:
                 self.release()
+                self.note("theme", "Theme off", "Vacation mode" if self.paused() else "The Twinkly lights are back to how they were")
             return False
         now = time.time()
         if not self.theme["on"]:
@@ -950,6 +1085,8 @@ class Engine:
         if th == "shuffle" and (cur is None or now - self.theme["since"] > self.cfg["shuffle_minutes"] * 60):
             cur = random.choice([k for k in THEMES if k != self.theme["cur"]])
         if cur != self.theme["cur"]:
+            if not self.theme["cur"] or th != "shuffle":   # (not each shuffle to the next one)
+                self.note("theme", f"Theme: {'Shuffle' if th == 'shuffle' else THEMES[cur]}", "Between games, on the Twinkly lights")
             if self.theme["cur"]:
                 self.fade_out()   # shuffle: blend into the next theme
             self.theme.update(cur=cur, since=now, t0=now)

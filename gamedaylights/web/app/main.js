@@ -12,6 +12,7 @@ const NAV = [
   {id: 'celebrations', label: 'Celebrations', short: 'Shows', icon: 'spark'},
   {id: 'rules', label: 'House rules', short: 'Rules', icon: 'home'},
   {id: 'teams', label: 'Teams', icon: 'shield'},
+  {id: 'activity', label: 'Activity', icon: 'list', phone: false},   // (on phones: from the Game page)
   {id: 'settings', label: 'Settings', icon: 'sliders'},
 ];
 const VIEWS = {
@@ -21,6 +22,7 @@ const VIEWS = {
   rules: () => import('./views/rules.js'),
   teams: () => import('./views/teams.js'),
   settings: () => import('./views/settings.js'),
+  activity: () => import('./views/activity.js'),
   setup: () => import('./views/setup.js'),
 };
 
@@ -47,7 +49,7 @@ function shell() {
       h('div', {class: 'side-now', id: 'side-now'}),
       h('div', {class: 'conn', id: 'side-conn'}),
       h('div', {class: 'ver', id: 'side-ver'})));
-  const tabbar = h('nav', {class: 'tabbar', 'aria-label': 'Main'}, NAV.map((n) => link(n, 'tab-link')));
+  const tabbar = h('nav', {class: 'tabbar', 'aria-label': 'Main'}, NAV.filter((n) => n.phone !== false).map((n) => link(n, 'tab-link')));
   const main = h('main', {class: 'main', id: 'main'});
   const top = h('header', {class: 'mobile-top'}, brand(), h('span', {class: 'spacer'}), DEMO ? h('span', {class: 'badge warn'}, 'Demo') : null);
   mount(app, h('div', {class: 'shell'}, side, h('div', {class: 'main-wrap'}, top, main)), tabbar);

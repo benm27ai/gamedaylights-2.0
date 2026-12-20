@@ -7,6 +7,7 @@ import {plate, panel, seg, stepper, empty, notice} from '../components.js';
 import {teamTint} from '../color.js';
 import {store, team, refreshStatus, leagueName} from '../store.js';
 import {pair, clash, editColours} from '../teamcolours.js';
+import {row as activityRow} from './activity.js';
 
 export function render(root, {go}) {
   let delay = null, dragging = false, hist = [], pauseOpen = false;
@@ -14,6 +15,8 @@ export function render(root, {go}) {
 
   const head = h('div', {class: 'page-head'});
   const board = h('section', {class: 'panel scoreboard'});
+  const alsoOn = h('section', {class: 'panel also-on', hidden: true});
+  const recent = h('section', {class: 'panel'});
   const sync = h('section', {class: 'panel'});
   const lightsNow = h('section', {class: 'panel'});
   const tests = h('section', {class: 'panel'});
@@ -21,8 +24,8 @@ export function render(root, {go}) {
   const canvas = h('canvas', {class: 'preview', hidden: true});
   mount(root, h('div', {class: 'page game-page'}, head,
     h('div', {class: 'game-grid'},
-      h('div', {class: 'stack'}, board, sync, themes),
-      h('div', {class: 'stack'}, lightsNow, canvas, tests))));
+      h('div', {class: 'stack'}, board, alsoOn, sync, themes),
+      h('div', {class: 'stack'}, lightsNow, canvas, tests, recent))));
 
   // ---------------------------------------------------------------- header
   function drawHead(s) {
@@ -104,6 +107,58 @@ export function render(root, {go}) {
       ball ? h('i', {class: 'sb-ball', title: 'Has the ball (as on your TV)', 'aria-label': 'Has the ball'}, icon('ball', 14)) : null)));
   const eq = () => h('span', {class: 'eq', 'aria-hidden': 'true'}, h('i'), h('i'), h('i'), h('i'));
   const ago = (s) => (s == null ? '' : s < 90 ? `${s}s` : `${Math.round(s / 60)} min`);
+
+  // ---------------------------------------------------------------- your other games on now
+  // The lights follow one game at a time. When it ends they move to the next of yours that's on by
+  // themselves; this switches now (say, your other team's game is going to overtime).
+  let switching = null;
+  function drawAlsoOn(s) {
+    const others = s.paused_until || s.rules?.vacation ? [] : s.others || [];
+    if (switching && (s.game?.id === switching || !others.some((o) => o.id === switching))) switching = null;
+    alsoOn.hidden = !others.length;
+    if (!others.length) return;
+    const g = s.game;
+    mount(alsoOn,
+      h('div', {class: 'panel-head'}, h('div', {class: 'h2'}, others.length > 1 ? 'Your other games on now' : 'Your other game on now',
+        h('div', {class: 'hint', style: 'font-weight:420;margin-top:3px'}, g
+          ? `The lights follow ${g.abbr} vs ${g.opp_abbr}. ${g.final ? 'Once its result has played they move on by themselves, or switch now.' : 'Switch to follow this one instead.'}`
+          : 'Switch to light it up.'))),
+      h('div', {class: 'panel-body ao-list'}, others.map((o) => {
+        const us = team(o.team), them = team(o.opp), live = o.state === 'in';
+        const busy = switching === o.id;
+        return h('div', {class: 'ao-row'},
+          h('div', {class: 'ao-teams'}, plate(us, 30), plate(them, 30)),
+          h('div', {class: 'ao-what'},
+            h('div', {class: 'ao-score num'}, h('b', null, o.abbr), live || o.final ? ` ${o.us}\u2013${o.them} ` : ' vs ', h('b', null, o.opp_abbr)),
+            h('div', {class: 'ao-clock'}, live ? h('span', {class: 'dot live'}) : null,
+              live ? (o.clock || 'Live') : o.state === 'pre' ? `Starts ${when(o.start)}` : o.clock || 'Final')),
+          h('button', {class: ['btn btn-sm', !g || g.final ? 'btn-primary' : ''], disabled: !!switching, onClick: () => switchTo(o)},
+            icon(busy ? 'refresh' : 'swap', 15), busy ? 'Switching…' : g ? 'Switch the lights' : 'Light it up'));
+      })));
+  }
+  async function switchTo(o) {
+    switching = o.id;
+    drawAlsoOn(store.status);
+    if (!(await act('switch', {id: o.id}))) { switching = null; return drawAlsoOn(store.status); }
+    toast(`The lights are moving to ${o.abbr} vs ${o.opp_abbr}`, 'ok');
+    for (const ms of [700, 1600, 3000]) setTimeout(refreshStatus, ms);
+    setTimeout(() => { if (switching === o.id) { switching = null; drawAlsoOn(store.status); } }, 8000);
+  }
+
+  // ---------------------------------------------------------------- what the lights did lately
+  let recentSig = '';
+  function drawRecent(s) {
+    const items = (s.activity || []).slice(0, 5);
+    const sig = items.map((a) => `${a.id}:${a.detail}`).join('|');
+    if (sig === recentSig && recent.childNodes.length) return;
+    recentSig = sig;
+    mount(recent,
+      h('div', {class: 'panel-head'}, h('div', {class: 'h2'}, 'What the lights did'),
+        h('a', {class: 'btn btn-ghost btn-sm', href: '#/activity'}, 'All activity', icon('chevron', 14))),
+      h('div', {class: 'panel-body'}, items.length
+        ? h('ol', {class: 'ac-rows compact'}, items.map((a) => activityRow(a, {compact: true})))
+        : h('p', {class: 'muted small'}, 'Nothing yet. Celebrations, team colours and anything held back show up here.')));
+  }
 
   // ---------------------------------------------------------------- TV sync
   let syncBuilt = false, delayOut, calLine, tapBtn, clockOut, range, sawHint;
@@ -379,7 +434,7 @@ export function render(root, {go}) {
     if (!s) return;
     const now = Date.now() / 1000;
     hist = (s.hist || []).map((x) => ({t: now - x[0], c: x[1], p: x[2]}));
-    drawHead(s); drawBoard(s); drawSync(s); drawLights(s); drawTests(s); drawThemes(s);
+    drawHead(s); drawBoard(s); drawAlsoOn(s); drawSync(s); drawLights(s); drawTests(s); drawThemes(s); drawRecent(s);
   }
   timers.push(setInterval(drawDelay, 250), setInterval(drawPreview, 100));
   update(store);

@@ -51,6 +51,15 @@ team-colour lights wear your team's colours from an hour before the start to the
 stays as it is until a celebration plays. So football can be colours all game while hockey only lights up
 for goals and the win.
 
+When two of your games are on at once, the lights follow the team higher on the **Teams** page. The **Game**
+page lists your other games on now: **Switch the lights** moves the lights to one of them. When a game ends,
+the lights move to your next game that's on by themselves, as soon as its win (or loss) has played.
+
+The **Activity** page (in the sidebar; on a phone, **All activity** at the bottom of the Game page) is a log
+of what the lights did: each celebration and what set it off, test buttons and **Play on my lights**, team
+colours on and off, the lights going back to how they were, and anything a house rule held back or that's
+switched off.
+
 The **Teams** page is who you follow, in what order (when two play at once, the higher one wins), how you
 watch each one (its TV delay) and, if you have more than one device, which of them its games use. Each team
 shows its two colours as your lights wear them: **Change** picks another for either one (or swaps them), for

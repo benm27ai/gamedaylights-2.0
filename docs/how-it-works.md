@@ -49,14 +49,26 @@ The engine polls ESPN's scoreboard for every league you follow: every 10 seconds
 
 - **When the lights come on:** a game "starts" for the lights an hour before kickoff (you can change
   this). Your lights switch to soft stripes in your team's colours.
-- **Two games at once:** if two of your teams play at the same time, the team higher in your list wins.
+- **Two games at once:** if two of your teams play at the same time, the lights follow the team higher in
+  your list. The Game page lists your other games on now, and **Switch the lights** moves them to one of
+  those (from one team's colours straight to the other's, with no blink back to how they were). When the
+  game they're on ends, they move on by themselves: as soon as its result has played (the win, or the
+  loss), to the next of your games that's on. So when the Titans win and the Ravens are in overtime, the
+  lights go to the Ravens straight after the Titans' win, instead of staying in Titans colours.
 - **Opponent scores:** these get the same effect in the *opponent's* colours, a bit shorter. You can
   turn this off in setup.
 - **When the game ends:**
-  - **Win:** a two-minute victory show. After that your between-games theme comes on if you picked
-    one; if not, the lights stay in team colours for a couple of hours.
+  - **Win:** a two-minute victory show. After that the lights move to your next game if one's on; if not,
+    your between-games theme comes on if you picked one, or the lights stay in team colours for a couple
+    of hours.
   - **Loss (or a draw):** the lights fade out and go straight back to normal.
 - **"Lights off for this game":** turns them off for the rest of that game only.
+- **Activity:** everything the lights do is noted, newest first: each celebration and the moment that set
+  it off (with the score), test buttons and Play on my lights, team colours going on and off, the lights
+  going back to how they were (and why), a move to another game, and anything a house rule held back or
+  that's switched off on the Celebrations page. The **Activity** page shows the last 400, by day, with
+  filters; the Game page shows the latest few. It's kept in `activity.json` beside the settings, so it
+  survives a restart.
 
 Scores are detected by watching the score itself change, not by parsing commentary. Each sport
 decides what a change means:

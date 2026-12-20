@@ -1295,3 +1295,48 @@ span.cb-fold { cursor: default; }
 .gm-colours .vs { color: var(--text-3); font-size: 12px; }
 .gm-colours b { font-weight: 560; }
 .gm-colours .spacer { flex: 1; }
+
+/* ---------------------------------------------------------------- activity (views/activity.js, and the Game page) */
+.activity-page { max-width: 880px; }
+.ac-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.ac-list { display: grid; gap: 14px; }
+.ac-day { padding: 6px 0 8px; }
+.ac-day-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 12px var(--pad) 6px; }
+.ac-rows { list-style: none; margin: 0; padding: 0; }
+.ac-day .ac-rows { padding: 0 calc(var(--pad) - 8px); }
+.ac-row { display: grid; grid-template-columns: 64px 28px minmax(0, 1fr); align-items: start; gap: 10px; padding: 9px 8px; border-radius: var(--r-sm); }
+.ac-row + .ac-row { box-shadow: 0 -1px 0 var(--line); }
+.ac-time { color: var(--text-3); font-size: var(--fs-xs); padding-top: 5px; text-align: right; white-space: nowrap; }
+.ac-icon { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--surface-2); color: var(--text-3); border: 1px solid var(--line); }
+.ac-row.is-accent .ac-icon { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
+.ac-row.is-ok .ac-icon { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+.ac-row.is-warn .ac-icon { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+.ac-row.is-bad .ac-icon { background: var(--bad-soft); color: var(--bad); border-color: transparent; }
+.ac-what { min-width: 0; padding-top: 3px; }
+.ac-text { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 560; color: var(--text); line-height: 1.35; }
+.ac-text .badge { height: 18px; padding: 0 7px; font-size: 10.5px; font-weight: 600; }
+.ac-detail { color: var(--text-2); font-size: var(--fs-sm); line-height: 1.45; margin-top: 2px; overflow-wrap: anywhere; }
+.ac-row.compact { grid-template-columns: 56px 24px minmax(0, 1fr); gap: 9px; padding: 7px 0; }
+.ac-row.compact .ac-icon { width: 24px; height: 24px; border-radius: 7px; }
+.ac-row.compact .ac-time { padding-top: 4px; }
+.ac-row.compact .ac-what { padding-top: 2px; }
+.ac-row.compact .ac-text { font-size: var(--fs-sm); }
+.ac-row.compact .ac-detail { font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 640px) {
+  .ac-row { grid-template-columns: 52px 26px minmax(0, 1fr); gap: 8px; padding: 9px 4px; }
+  .ac-icon { width: 26px; height: 26px; }
+  .ac-day .ac-rows { padding: 0 8px; }
+}
+
+/* ---------------------------------------------------------------- your other games on now (Game page) */
+.ao-list { display: grid; gap: 4px; padding-top: 10px; }
+.ao-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.ao-row + .ao-row { border-top: 1px solid var(--line); }
+.ao-teams { display: flex; flex: none; }
+.ao-teams > * + * { margin-left: -8px; }
+.ao-what { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.ao-score { font-size: var(--fs-md); color: var(--text-2); }
+.ao-score b { color: var(--text); font-weight: 640; }
+.ao-clock { display: flex; align-items: center; gap: 7px; color: var(--text-3); font-size: var(--fs-xs); }
+.ao-clock .dot.live { width: 6px; height: 6px; }
+.ao-row .btn { flex: none; }

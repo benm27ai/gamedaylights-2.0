@@ -57,6 +57,9 @@ stay in team colours. Between games, pick an ambient theme, or let the lights da
 - **Sounds (optional):** a goal horn, whistle or fanfare on your Home Assistant speakers, timed with the
   lights; or upload your team's own song.
 - **A music visualizer between games:** from AirPlay or your phone's microphone. [Music guide →](docs/music.md)
+- **Two games at once:** the lights follow your first team, you can switch them to another game that's
+  on, and when one game ends they move to the next of yours by themselves.
+- **An activity log:** every celebration and what set it off, and anything a house rule held back.
 - **Puts everything back:** every light returns to exactly how it was after the game, even after a restart.
 
 **[How it works →](docs/how-it-works.md)**

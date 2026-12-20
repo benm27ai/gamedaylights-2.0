@@ -48,7 +48,7 @@ class TestGameLoop(unittest.TestCase):
         e = eng.Engine(cfg, state)
         played = []
 
-        def fake_play(league, kind, pal, home):
+        def fake_play(league, kind, pal, home, *a, **k):
             played.append((round(time.time() - lg.t0, 1), kind, pal["base"]))
         e.play = fake_play
         try:
@@ -103,7 +103,7 @@ class TestPossessionAndFirstDowns(unittest.TestCase):
         eng.POLL_LIVE = eng.POLL_IDLE = 0.2
         e = eng.Engine(cfg, state)
         played, ball = [], []
-        e.play = lambda league, kind, pal, home: played.append((round(time.time() - lg.t0, 1), kind))
+        e.play = lambda league, kind, pal, home, *a, **k: played.append((round(time.time() - lg.t0, 1), kind))
         e.possession = lambda side, pal: ball.append((round(time.time() - lg.t0, 1), side))
         try:
             threading.Thread(target=e.run, daemon=True).start()
@@ -127,7 +127,7 @@ class TestTeamSettings(unittest.TestCase):
         e = eng.Engine(cfg, state)
         played, active = [], []
 
-        def fake_play(league, kind, pal, home):
+        def fake_play(league, kind, pal, home, *a, **k):
             played.append((round(time.time() - lg.t0, 1), kind))
             active.append(sorted(d.id for d in e.devices if d.active))
         e.play = fake_play
@@ -324,6 +324,83 @@ class TestTeamSettings(unittest.TestCase):
         self.assertIsNone(e.pick([{"id": "x", "state": "in", "rank": 0, "start": 0}], time.time(), None))
 
 
+class TwoGames(NFL):
+    """Two of your teams on at once: SEA (g1, your first team) and BAL (g2). scripts: {game id: [(t, state,
+    us, them, final, won)]}."""
+    GAMES = {"g1": ("nfl:SEA", "SEA", "nfl:DAL", "DAL", 0), "g2": ("nfl:BAL", "BAL", "nfl:PIT", "PIT", 1)}
+
+    def __init__(self, scripts):
+        super().__init__()
+        self.scripts, self.t0 = scripts, time.time()
+
+    def teams(self):
+        return [{"key": k, "abbr": k[4:], "name": k[4:], "logo": ""} for k in ("nfl:SEA", "nfl:BAL", "nfl:DAL", "nfl:PIT")]
+
+    def scoreboard(self, wanted):
+        el, out = time.time() - self.t0, []
+        for gid, script in self.scripts.items():
+            team, abbr, opp, opp_abbr, rank = self.GAMES[gid]
+            state, us, them, final, won = [s for t, *s in script if t <= el][-1]
+            out.append({"won": won, "id": gid, "league": "nfl", "team": team, "rank": rank, "abbr": abbr,
+                        "opp_abbr": opp_abbr, "opp": opp, "start": self.t0 - 600, "state": state, "final": final,
+                        "clock": "", "clock_s": 900, "period": 4, "us": us, "them": them})
+        return out
+
+    def plays(self, event_id):
+        return []
+
+
+class TestTwoGamesAtOnce(unittest.TestCase):
+    def run_games(self, scripts, secs, at=None):
+        d = Path(tempfile.mkdtemp())
+        cfg, state = Config(d / "config.json"), State(d / "state.json")
+        cfg.update(teams=["nfl:SEA", "nfl:BAL"], delay={"default": 0.0},
+                   devices=[{"id": "p", "type": "preview", "leds": 30}])
+        state["feed_lag"]["nfl"] = 0.0
+        lg = TwoGames(scripts)
+        old, LEAGUES["nfl"] = LEAGUES["nfl"], lg
+        eng.POLL_LIVE = eng.POLL_IDLE = 0.2
+        e = eng.Engine(cfg, state)
+        played, released = [], []
+        e.play = lambda league, kind, pal, home, *a, **k: played.append(
+            (round(time.time() - lg.t0, 1), kind, (e.status["game"] or {}).get("abbr")))
+        rel = e.release
+        e.release = lambda *a, **k: (released.append(round(time.time() - lg.t0, 1)), rel(*a, **k))
+        try:
+            threading.Thread(target=e.run, daemon=True).start()
+            for t, r in at or []:
+                time.sleep(max(0.0, lg.t0 + t - time.time()))
+                e.request(r)
+            time.sleep(max(0.0, lg.t0 + secs - time.time()))
+        finally:
+            LEAGUES["nfl"] = old
+        return e, played, released
+
+    def test_moves_to_your_other_game_once_the_win_has_played(self):
+        scripts = {"g1": [(0, "in", 7, 3, False, None), (1.0, "post", 7, 3, True, True)],
+                   "g2": [(0, "in", 0, 0, False, None), (0.5, "in", 0, 3, False, None), (7.5, "in", 7, 3, False, None)]}
+        e, played, released = self.run_games(scripts, secs=9)
+        # SEA's win (final at 1.0, shown 5 s later), then BAL's game: its touchdown, not PIT's earlier field goal
+        self.assertEqual([(k, who) for _, k, who in played], [("win", "SEA"), ("td", "BAL")], played)
+        self.assertEqual(e.status["game"]["id"], "g2")
+        self.assertEqual(released, [])            # straight from one team's colours to the other's
+        self.assertTrue(e.pixels[0].active)
+        self.assertEqual(e.status["others"], [])  # SEA's game is over: nothing else on
+        moved = [a for a in e.activity.list() if a["text"] == "Now following BAL vs PIT"]
+        self.assertEqual(len(moved), 1)
+        self.assertIn("SEA\u2019s game is over", moved[0]["detail"])
+
+    def test_switch_from_the_game_page(self):
+        scripts = {"g1": [(0, "in", 0, 0, False, None), (2.0, "in", 7, 0, False, None)],
+                   "g2": [(0, "in", 0, 0, False, None), (3.0, "in", 3, 0, False, None)]}
+        e, played, released = self.run_games(scripts, secs=4.5, at=[(1.0, "switch:g2")])
+        self.assertEqual([(k, who) for _, k, who in played], [("fg", "BAL")], played)   # not SEA's TD at 2.0
+        self.assertEqual(e.status["game"]["id"], "g2")
+        self.assertEqual([x["id"] for x in e.status["others"]], ["g1"])   # still on: you can switch back
+        self.assertEqual(released, [])
+        self.assertTrue(e.pixels[0].active)
+
+
 class TestFade(unittest.TestCase):
     def test_effect_end_blends_into_what_comes_next(self):
         d = Path(tempfile.mkdtemp())
@@ -406,6 +483,25 @@ class TestTryShow(unittest.TestCase):
             self.assertTrue(reply["started"].is_set())
             self.assertEqual((reply["back"], log), (back, expect))
             self.assertEqual(sc.active, active)   # (a game's team colours stay on)
+        # each one is in the activity log, with where the lights went after it
+        tries = [a for a in e.activity.list() if a["kind"] == "try"]
+        self.assertEqual([a["text"] for a in tries], ["Play on my lights: T"] * 3)
+        self.assertEqual([a["detail"].split(" \u00b7 ")[-1] for a in tries],
+                         ["then back to how they were", "then back to team colours", "then back to how they were"])
+
+    def test_held_and_switched_off_moments_are_logged(self):
+        d = Path(tempfile.mkdtemp())
+        cfg, state = Config(d / "config.json"), State(d / "state.json")
+        e = eng.Engine(cfg, state)
+        e.rules.check = lambda max_age=0: {"hold": "Everyone\u2019s in bed", "quiet": [], "vacation": None}
+        e.status["game"] = {"abbr": "SEA", "opp_abbr": "DAL", "us": 7, "them": 3}
+        self.assertTrue(e.hold("td", league=LEAGUES["nfl"]))
+        cfg.update(moments_off=[shows.moment_key(LEAGUES["nfl"], "opp_fg")])
+        self.assertTrue(e.switched_off(LEAGUES["nfl"], "opp_fg"))
+        off, held = e.activity.list()
+        self.assertEqual((held["kind"], held["text"], held["detail"], held["score"]),
+                         ("held", "Touchdown held back", "House rules: Everyone\u2019s in bed", "SEA 7\u20133 DAL"))
+        self.assertEqual((off["kind"], off["text"]), ("off", "Their field goal didn't play"))
 
 if __name__ == "__main__":
     unittest.main()
