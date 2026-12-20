@@ -148,10 +148,14 @@ class App:
             "rules": dict(e.rules.summary(), held=e.held if e.held and t - e.held["at"] < 600 else None),
             "next_game": {k: (e.status.get("next_game") or {}).get(k) for k in ("id", "abbr", "opp_abbr", "start")}
                          if e.status.get("next_game") else None, "cal": e.status["cal_msg"], "pending_taps": len(e.status["taps"]),
+            # your other games on now (the lights follow one at a time: the Game page can switch)
+            "others": [{k: x.get(k) for k in ("id", "league", "team", "opp", "abbr", "opp_abbr", "us", "them", "state",
+                                              "final", "clock", "start")} for x in e.status.get("others") or []],
             "tap_label": lg.tap_label, "tap_help": lg.tap_help, "period_label": lg.period_label,
             "periods": lg.periods, "has_clock": lg.has_clock, "clock_up": lg.clock_up,
             "theme": cfg["theme"], "theme_now": e.status["theme_now"], "themes": THEMES, "game_look": self.look_now(lg),
             "playing": e.status["playing"],
+            "activity": e.activity.list(6),   # the latest of what the lights did (all of it: /api/activity)
             "devices": [d.status() for d in e.devices],
             "ha": self.ha_status(),
             "has_pixels": any(d.kind == "pixels" for d in e.devices),
@@ -289,6 +293,10 @@ def make_handler(app):
                     return self.reply({"teams": app.teams(q.get("league", "nfl"))})
                 if p == "/api/celebrations":
                     return self.reply(app.celebrations())
+                if p == "/api/activity":   # what the lights did, newest first: ?limit=, ?after= (an id)
+                    lim = q.get("limit")
+                    return self.reply({"items": app.engine.activity.list(int(lim) if (lim or "").isdigit() else None,
+                                                                         int(q.get("after") or 0))})
                 if p == "/api/rules":
                     return self.reply(app.house_rules())
                 if p == "/api/ha/entities":   # the house rules' pickers: {"bed": [...], "vacation": [...]}
@@ -432,7 +440,11 @@ def make_handler(app):
                     cfg.update(team_colors=tc)
                 e.recolour = True
                 log(f"team colours: {key} " + (", ".join(f"{k} {v}" for k, v in tc[key].items()) if key in tc else "back to its own"))
+                e.note("colours", f"{key.split(':', 1)[-1]} colours changed",
+                       ", ".join(f"{k.title()} {v.upper()}" for k, v in tc[key].items()) if key in tc else "Back to the team\u2019s own")
                 return dict(app.team_colours(key), team=key)
+            elif p == "/api/activity/clear":
+                e.activity.clear()
             elif p == "/api/sport":   # {"sport": "football", "on": bool, "look": bool, "opp": bool, "win": "full" | "short"}
                 return {"sport": shows.set_sport(cfg, str(b.get("sport") or ""),
                                                  **{k: b[k] for k in ("on", "look", "opp", "win") if k in b})}
@@ -514,6 +526,10 @@ def make_handler(app):
                     e.request(f"play:{b['league']}:{b.get('kind')}")
             elif p in ("/api/mute", "/api/unmute", "/api/stop", "/api/demo", "/api/skip", "/api/resume"):
                 e.request(p[5:])
+            elif p == "/api/switch":   # {"id": game id}: follow another of your games that's on now
+                if not any(x["id"] == str(b.get("id")) for x in e.status.get("others") or []):
+                    raise ValueError("That game isn’t on now.")
+                e.request("switch:" + str(b["id"]))
             elif p == "/api/pause":   # {"hours": 24} or {"hours": null} = until resumed
                 h = b.get("hours")
                 e.request("pause:" + ("-1" if h in (None, "", -1) else str(float(h) * 3600)))

@@ -56,6 +56,23 @@ Versions before 2.0 are the original project's.
     in team colours. Quiet rooms are hatched on the light map.
   - The Game page says when a rule is holding the lights back, and when it last did. The test buttons
     always play.
+- **Two games at once: switch, or let the lights move on** (2.0.0b15):
+  - When a game ends, the lights move to the next of your games that's on as soon as its result has played.
+    Before, after a win they stayed in the winner's colours for a couple of hours and ignored your other
+    games (so when the Titans won and the Ravens were in overtime, the Ravens never got the lights).
+  - The **Game** page lists your other games on now, with the score and clock. **Switch the lights** moves
+    the lights to one, straight from one team's colours to the other's. The game you left stays in the list,
+    to switch back.
+- **Activity: what the lights did** (2.0.0b15):
+  - A new **Activity** page (in the sidebar; on a phone, **All activity** on the Game page): each
+    celebration and the moment that set it off, with the celebration, how long it played, how many lights
+    sat it out and the score; test buttons and **Play on my lights**; team colours going on and off; the
+    lights going back to how they were, and why; who has the ball; quiet rooms; themes; team colours
+    changed; vacation mode, skipped games and **Lights off for this game**; and a light that didn't answer.
+  - Anything that didn't play says why: held back by a house rule (everyone's in bed, a Limelight show) or
+    switched off on the Celebrations page. A celebration cut short says so.
+  - By day, newest first, with filters (Celebrations, Held back, The lights). The Game page shows the latest
+    few under **What the lights did**. The last 400 are kept, across restarts; **Clear** empties it.
 - **Team colours you can see and change** (2.0.0b14):
   - Each team on the **Teams** page shows its two colours as your lights wear them (primary and secondary,
     every other light). **Change** picks another for either one, from colours that read well on lights or

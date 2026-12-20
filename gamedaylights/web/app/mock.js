@@ -274,23 +274,74 @@ export function createMock() {
     const r = roles[e.id];
     if (!r || !e.on) return e;
     if (e.kind === 'color' && r === 'team' && sport('football').look && !pausedUntil) {   // the game's team colours
-      const k = (Math.floor(Date.now() / 4000) + e.id.length) % 3;
-      return {...e, rgb: k === 2 ? '#202020' : '#fb4f14', bri: k === 2 ? .55 : .85};
+      const k = (Math.floor(Date.now() / 4000) + e.id.length) % 3, c = colours(following === '403' ? 'nfl:BUF' : 'nfl:CIN').lights;
+      return {...e, rgb: k === 2 ? c.secondary : c.primary, bri: k === 2 ? .55 : .85};
     }
     return e;
   };
 
+  // your other game on now: BUF vs MIA, in overtime (the Game page can switch the lights to it)
+  let following = '401';
+  const bills = {us: 20, them: 20, clock: 401};
+  const otherGame = (now) => {
+    const c = Math.max(0, bills.clock - (now - t0));
+    return {id: '403', league: 'nfl', team: 'nfl:BUF', opp: 'nfl:MIA', abbr: 'BUF', opp_abbr: 'MIA', rank: 1, start: t0 - 12600,
+      state: 'in', final: false, period: 5, clock_s: c, us: bills.us, them: bills.them,
+      situation: {pos: 'us', down: 2, distance: 6, yard: 41, text: '2nd & 6 at MIA 41'},
+      clock: `${Math.floor(c / 60)}:${String(Math.floor(c % 60)).padStart(2, '0')} - OT`};
+  };
+
+  // what the lights did (activity.py): a made-up afternoon, and yesterday's hockey
+  const ago = (s) => Math.round((t0 - s) * 10) / 10;
+  let nextId = 1;
+  const activity = [];
+  const note = (kind, text, detail = '', extra = {}, t = Date.now() / 1000) => {
+    const a = {id: nextId++, t, kind, text, detail, ...extra};
+    activity.unshift(a);
+    activity.sort((x, y) => y.t - x.t);
+    return a;
+  };
+  const y = 86400;
+  for (const [t, kind, text, detail, extra] of [
+    [y + 9800, 'theme', 'Theme: Aurora', 'Between games, on the Twinkly lights'],
+    [y + 7400, 'look', 'Game day: DET vs TOR', 'Team colours on'],
+    [y + 6900, 'celebration', 'Puck drop', 'Sunrise · 9 s', {score: 'DET 0–0 TOR'}],
+    [y + 5600, 'celebration', 'Goal', 'Classic · 12 s', {score: 'DET 1–0 TOR'}],
+    [y + 4100, 'held', 'Their goal held back', 'House rules: Everyone’s in bed', {score: 'DET 2–1 TOR'}],
+    [y + 2300, 'game', 'Final: DET 4–2 TOR', 'A win'],
+    [y + 2290, 'celebration', 'Win', 'Victory · 16 s', {score: 'DET 4–2 TOR'}],
+    [y - 4900, 'back', 'Lights back to how they were', 'After the win, for the theme'],
+    [6000, 'theme', 'Theme off', 'The Twinkly lights are back to how they were'],
+    [5700, 'look', 'Game day: CIN vs PIT', 'Team colours on'],
+    [5400, 'celebration', 'Kickoff', 'Sunrise · 9 s', {score: 'CIN 0–0 PIT'}],
+    [4300, 'celebration', 'Touchdown', 'Who Dey roar · 12 s · 2 lights sat it out', {score: 'CIN 7–0 PIT'}],
+    [3700, 'celebration', 'Their field goal', 'Nod · 3 s', {score: 'CIN 7–3 PIT'}],
+    [3100, 'quiet', 'Quiet now: Nursery', 'House rules: its lights went back to how they were'],
+    [2400, 'colours', 'PIT colours changed', 'Primary #FFFFFF, Secondary #FFB612'],
+    [2390, 'look', 'Team colours changed', 'CIN vs PIT in their new colours, now'],
+    [1500, 'held', 'Penalty flag held back', 'House rules: A Limelight show is playing', {score: 'CIN 17–17 PIT'}],
+    [1180, 'look', 'Team colours on', 'The Limelight show is over'],
+    [640, 'ball', 'PIT ball', 'Who has the ball lights in their colours', {score: 'CIN 17–17 PIT'}],
+    [420, 'try', 'Play on my lights: Who Dey roar', 'In CIN’s colours · 12 s · then back to team colours'],
+    [300, 'ball', 'CIN ball', 'Who has the ball lights in their colours', {score: 'CIN 17–17 PIT'}],
+    [94, 'celebration', 'Touchdown', 'Who Dey roar · 12 s · 2 lights sat it out', {score: 'CIN 24–17 PIT'}],
+    [70, 'celebration', 'Their touchdown', 'Twinkle · 8 s', {score: 'CIN 24–17 PIT', cut: true}],
+  ]) note(kind, text, detail, extra || {}, ago(t));
+  activity.find((a) => a.cut).detail += ' · cut short';
+
   const status = () => {
     const now = Date.now() / 1000;
     if (playing && now > playingUntil) playing = null;
-    const g = {id: '401', league: 'nfl', team: 'nfl:CIN', opp: 'nfl:PIT', abbr: 'CIN', opp_abbr: 'PIT', rank: 0, start: t0 - 5400,
+    const cin = {id: '401', league: 'nfl', team: 'nfl:CIN', opp: 'nfl:PIT', abbr: 'CIN', opp_abbr: 'PIT', rank: 0, start: t0 - 5400,
       state: 'in', final: false, period: 3, clock_s: Math.max(0, clock - (now - t0)), us, them,
       situation: {pos: ball, down: 3, distance: 4, yard: 62, text: ball === 'us' ? '3rd & 4 at PIT 38' : '2nd & 7 at CIN 31'},
       clock: `${Math.floor(Math.max(0, clock - (now - t0)) / 60)}:${String(Math.floor(Math.max(0, clock - (now - t0)) % 60)).padStart(2, '0')} - 3rd`};
+    const bf = otherGame(now), g = following === '403' ? bf : cin, away = pausedUntil || ruleNow().vacation;
     const picked = Object.keys(roles).length;
     return {
-      version: '2.0.0b14', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
-      feed_lag: 7, last_score: `+7 (${us}-${them})`, ago: Math.round(now - lastScoreAt), hist: hist().map(([a, c, p]) => [a, c, p]),
+      version: '2.0.0b15', setup_done: cfg.setup_done, game: away ? null : g, league: 'nfl', delay, delay_key: g.team, delay_team: g.abbr,
+      others: away ? [] : [following === '403' ? cin : bf], activity: activity.slice(0, 6),
+      feed_lag: 7, last_score: g === cin ? `+7 (${us}-${them})` : '', ago: Math.round(now - lastScoreAt), hist: hist().map(([a, c, p]) => [a, c, p]),
       muted: false, skipped: null, paused_until: pausedUntil,
       rules: (() => { const n = ruleNow(); return {hold: n.hold, vacation: n.vacation ? 'Vacation mode' : null, quiet: n.quiet_rooms.map((a) => AREAS.find((x) => x.id === a)?.name || a),
         quiet_ids: n.quiet_rooms, limelight: n.limelight?.state || null, held}; })(),
@@ -316,7 +367,27 @@ export function createMock() {
     tap: () => { cal = 'Got it. ESPN posts plays a minute or two late, so it gets matched shortly...'; setTimeout(() => { cal = 'Matched your tap to Q3 4:31: (Shotgun) J.Burrow pass short right to J.Chase. Delay 38s → 37s.'; delay = 37; }, 2500); return {msg: ''}; },
     saw: () => ({msg: 'Thanks. ESPN\'s scoreboard runs about 7s behind the real play; scores now allow for that. TV delay stays 38s.'}),
     delay: (b) => { delay = b.v; return {}; },
-    play: (b) => { if (b.kind === 'ball' || b.kind === 'opp_ball') { ball = b.kind === 'ball' ? 'us' : 'them'; return {}; } playing = ({td: 'Touchdown', fg: 'Field goal', kickoff: 'Kickoff', opp_td: 'Their touchdown', win: 'Win'})[b.kind] || b.kind; playingUntil = Date.now() / 1000 + 8; if (b.kind === 'td') { us += 7; lastScoreAt = Date.now() / 1000; } return {}; },
+    play: (b) => {
+      const label = (Object.fromEntries(status().test_buttons[b.league] || [])[b.kind]) || ({win: 'Win'})[b.kind] || b.kind;
+      if (b.kind === 'ball' || b.kind === 'opp_ball') {
+        ball = b.kind === 'ball' ? 'us' : 'them';
+        note('ball', `${ball === 'us' ? 'CIN' : 'PIT'} ball`, 'Who has the ball lights in their colours');
+        return {};
+      }
+      playing = label; playingUntil = Date.now() / 1000 + 8;
+      const g = status().game;
+      note(g && g.league === b.league ? 'celebration' : 'test', label, `${chosen[`football:${b.kind}`] === 'my_whodey' ? 'Who Dey roar · 12 s' : 'Classic · 8 s'}`
+        + (g && g.league === b.league ? '' : ' · then back to how they were'), {test: true});
+      return {};
+    },
+    switch: (b) => {
+      if (!['401', '403'].includes(b.id) || b.id === following) throw new Error('That game isn’t on now.');
+      following = b.id;
+      const g = status().game;
+      note('look', `Now following ${g.abbr} vs ${g.opp_abbr}`, 'You switched games in the app. Team colours on');
+      return {};
+    },
+    'activity/clear': () => { activity.length = 0; return {}; },
     stop: () => { playing = null; return {}; },
     'devices/update': (b) => { const d = cfg.devices.find((x) => x.id === b.id); if (d && b.lights) { for (const k of Object.keys(roles)) delete roles[k]; Object.assign(roles, b.lights); } if (d) Object.assign(d, b); return {device: d}; },
     roles: (b) => {   // your roles: lights in one that's gone go to the built-in role of its kind
@@ -340,6 +411,8 @@ export function createMock() {
         if (hexOf(lift(rgbOf(b[k]))) === own[k]) delete want[k]; else want[k] = b[k].toLowerCase();
       }
       if (Object.keys(want).length) cfg.team_colors[key] = want; else delete cfg.team_colors[key];
+      note('colours', `${TEAM[key].abbr} colours changed`, cfg.team_colors[key]
+        ? Object.entries(cfg.team_colors[key]).map(([k, v]) => `${k[0].toUpperCase() + k.slice(1)} ${v.toUpperCase()}`).join(', ') : 'Back to the team’s own');
       return {team: key, ...colours(key)};
     },
     team: (b) => {
@@ -380,6 +453,9 @@ export function createMock() {
       const back = status().game && sport('football').look ? 'team' : 'was';
       if (back === 'was') await new Promise((r) => setTimeout(r, 1300));   // into team colours first
       playing = b.show?.name || 'Celebration'; playingUntil = Date.now() / 1000 + (b.show?.length || 8);
+      const g = status().game;
+      note('try', `Play on my lights: ${playing}`, [g ? `In ${g.abbr}’s colours` : null, `${Math.round(b.show?.length || 8)} s`,
+        back === 'team' ? 'then back to team colours' : 'then back to how they were'].filter(Boolean).join(' · '));
       return {started: true, back};
     },
   };
@@ -390,6 +466,7 @@ export function createMock() {
     const params = new URLSearchParams(q || '');
     if (body !== undefined) return (POST[p] || (() => ({})))(body) || {};
     if (p === 'status') return status();
+    if (p === 'activity') { const after = +params.get('after') || 0, lim = +params.get('limit') || 0; const out = activity.filter((a) => a.id > after); return {items: lim ? out.slice(0, lim) : out}; }
     if (p === 'celebrations') return celebrations();
     if (p === 'rules') return {rules: JSON.parse(JSON.stringify(rules)), ha: true, now: ruleNow(), paused_until: pausedUntil, held};
     if (p === 'ha/entities') return {bed: SENSORS, vacation: VACATION};

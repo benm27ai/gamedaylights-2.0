@@ -149,7 +149,7 @@ def play_script(lg, seconds=7.8):   # full time + 5 s before the final effect
     eng.POLL_LIVE = eng.POLL_IDLE = 0.2
     e = eng.Engine(cfg, state)
     played = []
-    e.play = lambda league, kind, pal, home: played.append(kind)
+    e.play = lambda league, kind, pal, home, *a, **k: played.append(kind)
     try:
         threading.Thread(target=e.run, daemon=True).start()
         time.sleep(seconds)
