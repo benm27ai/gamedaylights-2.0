@@ -56,6 +56,19 @@ Versions before 2.0 are the original project's.
     in team colours. Quiet rooms are hatched on the light map.
   - The Game page says when a rule is holding the lights back, and when it last did. The test buttons
     always play.
+- **Lights left as they are really go back after a celebration** (2.0.0b16):
+  - RGBW lights in their white mode (many kitchen and ceiling lights) went back to the right brightness but
+    stayed in the celebration's colour. They now go back to white.
+  - Every light that goes back to how it was (left as they are, team lights, quiet rooms, the end of a
+    game) is checked once its fade back has ended. If Home Assistant still shows it differently, it's sent
+    again, the colour and the brightness one at a time, up to three times. That covers commands lost on a
+    busy Zigbee network just after a celebration went to every light, and bulbs that drop the colour when
+    it fades together with the brightness.
+  - One miss no longer carries on: the next celebration saves the light as it should be, not as it was
+    left half way.
+  - A light you switch off, or that the next celebration takes, during the check is left alone.
+  - **Activity** says when a light needed telling twice ("Kitchen pendant back to how it was"), and shows
+    a problem if one still didn't go back after three tries.
 - **Two games at once: switch, or let the lights move on** (2.0.0b15):
   - When a game ends, the lights move to the next of your games that's on as soon as its result has played.
     Before, after a win they stayed in the winner's colours for a couple of hours and ignored your other

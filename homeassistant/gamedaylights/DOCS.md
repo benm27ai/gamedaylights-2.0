@@ -58,7 +58,9 @@ the lights move to your next game that's on by themselves, as soon as its win (o
 The **Activity** page (in the sidebar; on a phone, **All activity** at the bottom of the Game page) is a log
 of what the lights did: each celebration and what set it off, test buttons and **Play on my lights**, team
 colours on and off, the lights going back to how they were, and anything a house rule held back or that's
-switched off.
+switched off. After a celebration each light is checked once it has faded back, and sent it again if it
+missed it (a busy Zigbee network can lose a command): Activity says when a light needed telling twice, and
+shows a problem if one still didn't go back.
 
 The **Teams** page is who you follow, in what order (when two play at once, the higher one wins), how you
 watch each one (its TV delay) and, if you have more than one device, which of them its games use. Each team

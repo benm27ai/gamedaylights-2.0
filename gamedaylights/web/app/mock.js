@@ -339,7 +339,7 @@ export function createMock() {
     const bf = otherGame(now), g = following === '403' ? bf : cin, away = pausedUntil || ruleNow().vacation;
     const picked = Object.keys(roles).length;
     return {
-      version: '2.0.0b15', setup_done: cfg.setup_done, game: away ? null : g, league: 'nfl', delay, delay_key: g.team, delay_team: g.abbr,
+      version: '2.0.0b16', setup_done: cfg.setup_done, game: away ? null : g, league: 'nfl', delay, delay_key: g.team, delay_team: g.abbr,
       others: away ? [] : [following === '403' ? cin : bf], activity: activity.slice(0, 6),
       feed_lag: 7, last_score: g === cin ? `+7 (${us}-${them})` : '', ago: Math.round(now - lastScoreAt), hist: hist().map(([a, c, p]) => [a, c, p]),
       muted: false, skipped: null, paused_until: pausedUntil,
