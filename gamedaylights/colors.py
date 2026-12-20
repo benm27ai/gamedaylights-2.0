@@ -30,6 +30,8 @@ DEFAULT = {"base": (0, 0, 0, 120), "accent": (0, 40, 255, 0), "spark": (0, 0, 0,
            "hue": ((255, 210, 160), (0, 40, 255))}
 
 _learned = {}
+_custom = dict   # () -> {team key: {"primary": "#rrggbb", "secondary": "#rrggbb"}}: colours you chose (config
+                 # "team_colors"); the engine points it at the config
 
 
 def hex_rgb(h):
@@ -84,11 +86,72 @@ def learn(key, color_hex, alt_hex):
                      "blend": _blends(b, a), "hue": (lift(b, 255), lift(a, 255))}
 
 
-def palette(key):
+def own(key):
+    """A team's own colours: ESPN's (or tuned by hand), before any you chose."""
     p = dict(DEFAULT)
     p.update(_learned.get(key, {}))
     p.update(TUNED.get(key, {}))
     return p
+
+
+def custom_from(get):
+    """Where your own team colours come from: get() -> {team key: {"primary", "secondary"}} (hex)."""
+    global _custom
+    _custom = get
+
+
+def from_pair(primary, secondary):
+    """A palette from two colours (sRGB) you chose, at full brightness the way lights show them."""
+    a, b = lift(primary, 255), lift(secondary, 255)
+    accent = (0, 0, 0, 220) if _is_greyish(b) and max(b) > 200 else b + (0,)   # white: the white channel
+    return {"base": lift(primary, 160) + (0,), "accent": accent, "spark": (0, 0, 0, 200),
+            "blend": _blends(a, b), "hue": (a, b)}
+
+
+def palette(key):
+    """A team's colours on the lights: the ones you chose for it, else its own."""
+    p = own(key)
+    c = (_custom() or {}).get(key) if key else None
+    if c:
+        hp, hs = p["hue"]
+        p.update(from_pair(hex_rgb(c.get("primary")) or tuple(hp), hex_rgb(c.get("secondary")) or tuple(hs)))
+    return p
+
+
+def too_dark(c):
+    """Too dark for a light to show: it would just look off."""
+    return max(c) < 30
+
+
+def hexes(p):
+    """{"primary", "secondary"}: a palette's two colours for Hue lights, as #rrggbb."""
+    return {k: "#%02x%02x%02x" % tuple(int(v) for v in c) for k, c in zip(("primary", "secondary"), p["hue"])}
+
+
+def set_custom(colours, key, **change):
+    """Choose a team's colours, in `colours` (the config's "team_colors"): primary= / secondary= a hex colour,
+    or None for the team's own; either left out stays as it is. One back to the team's own is forgotten.
+    ValueError if a colour is too dark to show."""
+    theirs = dict(zip(("primary", "secondary"), own(key)["hue"]))
+    want = dict(colours.get(key) or {})
+    for k, v in change.items():
+        if k not in theirs:
+            continue
+        if v in (None, ""):
+            want.pop(k, None)
+            continue
+        c = hex_rgb(v)
+        if c is None:
+            raise ValueError(f"{v!r} isn't a colour")
+        if too_dark(c):
+            raise ValueError("That colour is too dark for lights: they'd just look off. Pick a brighter one.")
+        want[k] = "#%02x%02x%02x" % c
+    want = {k: v for k, v in want.items() if lift(hex_rgb(v), 255) != tuple(theirs[k])}
+    if want:
+        colours[key] = want
+    else:
+        colours.pop(key, None)
+    return colours
 
 
 # ---- colour maths ----

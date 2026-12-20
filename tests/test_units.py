@@ -49,6 +49,28 @@ class TestColors(unittest.TestCase):
         colors.learn("nhl:WHT", "c8102e", "ffffff")
         self.assertEqual(colors.palette("nhl:WHT")["accent"], (0, 0, 0, 220))
 
+    def test_your_own_colours(self):
+        colors.learn("nhl:OWN", "c8102e", "ffffff")   # red and white
+        mine = {}
+        colors.custom_from(lambda: mine)
+        try:
+            colors.set_custom(mine, "nhl:OWN", primary="#00287f")   # a dark blue: lights show it at full brightness
+            p = colors.palette("nhl:OWN")
+            self.assertEqual(p["hue"], ((0, 80, 255), (255, 255, 255)))   # the secondary is still its own
+            self.assertEqual((p["base"], p["accent"]), ((0, 50, 160, 0), (0, 0, 0, 220)))
+            self.assertEqual(colors.own("nhl:OWN")["hue"][0], (255, 20, 58))   # its own, as ESPN has it
+            self.assertEqual(colors.hexes(p), {"primary": "#0050ff", "secondary": "#ffffff"})
+            colors.set_custom(mine, "nhl:OWN", secondary="#ffd000")
+            self.assertEqual(mine["nhl:OWN"], {"primary": "#00287f", "secondary": "#ffd000"})   # (one at a time)
+            colors.set_custom(mine, "nhl:OWN", primary=None, secondary="#FFFFFF")   # both back to its own
+            self.assertNotIn("nhl:OWN", mine)
+            with self.assertRaises(ValueError):
+                colors.set_custom(mine, "nhl:OWN", primary="#0a0a0a")   # would look off
+            colors.set_custom(mine, "nfl:SEA", secondary="#ff8000")
+            self.assertEqual(colors.palette("nfl:SEA")["hue"], ((0, 40, 255), (255, 128, 0)))   # yours win over tuned
+        finally:
+            colors.custom_from(dict)
+
     def test_xy(self):
         xy = colors.srgb_to_xy((255, 0, 0))
         self.assertAlmostEqual(xy["x"], 0.64, places=2)

@@ -225,8 +225,14 @@ class App:
         mine = self.cfg["teams"]
         return [dict(t, on=t["key"] in mine, rank=(mine.index(t["key"]) if t["key"] in mine else None),
                      base=colors.rgbw_to_css(colors.palette(t["key"])["base"]),
-                     accent=colors.rgbw_to_css(colors.palette(t["key"])["accent"]))
+                     accent=colors.rgbw_to_css(colors.palette(t["key"])["accent"]), **self.team_colours(t["key"]))
                 for t in lg.teams()]
+
+    def team_colours(self, key):
+        """A team's colours on the lights ("lights": {"primary", "secondary"}), its own ("own"), and whether
+        you chose them ("custom")."""
+        return {"lights": colors.hexes(colors.palette(key)), "own": colors.hexes(colors.own(key)),
+                "custom": key in (self.cfg.get("team_colors") or {})}
 
 
 def make_handler(app):
@@ -414,6 +420,19 @@ def make_handler(app):
                     raise ValueError("not one of your teams")
                 fields = {k: b[k] for k in ("devices", "watch") if k in b}
                 return {"team": cfg.set_team(key, **fields)}
+            elif p == "/api/team_colors":   # {"team": "nfl:CIN", "primary": "#rrggbb" | null, "secondary": ...} (null:
+                # the team's own; either left out: as it is), or {"team", "reset": true}: its own colours again
+                key = str(b.get("team") or "")
+                if key.split(":", 1)[0] not in LEAGUES or ":" not in key:
+                    raise ValueError("unknown team")
+                change = {"primary": None, "secondary": None} if b.get("reset") else \
+                    {k: b[k] for k in ("primary", "secondary") if k in b}
+                with cfg.lock:
+                    tc = colors.set_custom(dict(cfg.get("team_colors") or {}), key, **change)
+                    cfg.update(team_colors=tc)
+                e.recolour = True
+                log(f"team colours: {key} " + (", ".join(f"{k} {v}" for k, v in tc[key].items()) if key in tc else "back to its own"))
+                return dict(app.team_colours(key), team=key)
             elif p == "/api/sport":   # {"sport": "football", "on": bool, "look": bool, "opp": bool, "win": "full" | "short"}
                 return {"sport": shows.set_sport(cfg, str(b.get("sport") or ""),
                                                  **{k: b[k] for k in ("on", "look", "opp", "win") if k in b})}

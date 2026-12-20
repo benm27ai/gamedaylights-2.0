@@ -56,6 +56,18 @@ Versions before 2.0 are the original project's.
     in team colours. Quiet rooms are hatched on the light map.
   - The Game page says when a rule is holding the lights back, and when it last did. The test buttons
     always play.
+- **Team colours you can see and change** (2.0.0b14):
+  - Each team on the **Teams** page shows its two colours as your lights wear them (primary and secondary,
+    every other light). **Change** picks another for either one, from colours that read well on lights or
+    any colour you like. You can also swap the two, or go back to the team's own.
+  - The **Game** page shows both teams of this game (or the next one) side by side, in their colours on your
+    lights, and says when they look alike (two blues, red and orange-red, orange and gold). **Team colours**
+    there changes either team's, opponents included.
+  - Your choice is used everywhere the team's colours are: the team look, celebrations, who has the ball,
+    their scores, the Twinkly tree and the previews. Changed during a game, the lights take the new colours
+    straight away.
+  - Lights show colours at full brightness, so a dark shade comes out brighter. One too dark to show (the
+    lights would just look off) isn't taken.
 - **"Back to how they were" now means it, on your lights and in the preview** (2.0.0b13):
   - **Play on my lights** (with no game on, or in a game with team colours off), the test buttons with no
     game on, and celebrations in a game with team colours off take the lights for that one celebration. As

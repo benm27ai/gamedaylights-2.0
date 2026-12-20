@@ -43,6 +43,8 @@ class Engine:
         self.adopted, self.kept = set(), set()   # device ids the last reload handed over / left as they were
         self.ball_pal, self.ball_shown = None, True   # who has the ball: that team's colours, and whether shown
         self.reload = True
+        self.recolour = False   # you changed a team's colours: a game on now takes them at once
+        colors.custom_from(lambda: cfg.get("team_colors") or {})
         self.theme = {"on": False, "cur": None, "since": 0, "t0": 0}
         self.next_start_retry = 0
         self.last_keepalive = 0
@@ -570,6 +572,20 @@ class Engine:
                     for d in self.scenes:
                         if d.id not in self.adopted and d.id not in self.kept:   # (the rest are as they were)
                             self.safe(d.team, home)
+            if self.recolour:   # you changed a team's colours (Teams or Game page): this game takes them now
+                self.recolour = False
+                cur = self.status.get("game")
+                if game_id and cur:
+                    home, opp_pal = colors.palette(cur["team"]), colors.palette(cur["opp"])
+                    self.use(home)
+                    if mode == "all" and look and not standby:
+                        for d in self.scenes:
+                            if d.active:
+                                self.safe(d.team, home)
+                    side = self.status.get("ball")
+                    if side and self.ball_pal is not None:
+                        self.possession(side, home if side == "us" else opp_pal)
+                    log(f"team colours changed: {cur['team']} vs {cur['opp']} in their new colours")
             self.retry_failed()
 
             # ---- requests from the phone page ----

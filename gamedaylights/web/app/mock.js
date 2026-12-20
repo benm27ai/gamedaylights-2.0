@@ -15,6 +15,22 @@ function teamList(league, src, path) {
   });
 }
 const TEAMS = {nfl: teamList('nfl', NFL, 'nfl'), nhl: teamList('nhl', NHL, 'nhl'), 'eng.1': teamList('eng.1', EPL, 'soccer')};
+const TEAM = Object.fromEntries(Object.values(TEAMS).flat().map((t) => [t.key, t]));
+
+// a team's colours on the lights, the way colors.py makes them from ESPN's (lifted to full brightness; a black
+// one swapped for the other colour, or for white)
+const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const hexOf = (c) => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+const lift = (c) => { const m = Math.max(...c) || 1; return c.map((v) => Math.floor((v * 255) / m)); };
+const greyish = (c) => Math.max(...c) - Math.min(...c) < 40;
+function ownColours(t) {
+  if (!t) return {primary: '#ffd2a0', secondary: '#0028ff'};
+  let b = rgbOf(t.color), a = rgbOf(t.alt);
+  if (Math.max(...b) < 30 && Math.max(...a) >= 60) [b, a] = [a, null];
+  if (!a || (greyish(a) && Math.max(...a) < 60) || a.join() === b.join()) a = [255, 255, 255];
+  if (Math.max(...b) < 30) b = [200, 200, 200];
+  return {primary: hexOf(lift(b)), secondary: hexOf(lift(a))};
+}
 
 const FLOORS = [{id: 'main', name: 'Main floor'}, {id: 'upstairs', name: 'Upstairs'}, {id: 'basement', name: 'Basement'}];
 const AREAS = [
@@ -115,7 +131,7 @@ export function createMock() {
   const allRoles = () => [...BUILT, ...myRoles.map((r) => ({...r, builtin: false}))];
   const gameOf = (rid) => allRoles().find((r) => r.id === rid)?.game;
   const cfg = {
-    setup_done: true, teams: ['nfl:CIN', 'nfl:BUF', 'nhl:DET', 'eng.1:ARS'], celebrate_opp: true, flags: true, first_downs: true, theme: 'x_aurora',
+    setup_done: true, teams: ['nfl:CIN', 'nfl:BUF', 'nhl:DET', 'eng.1:ARS'], team_colors: {}, celebrate_opp: true, flags: true, first_downs: true, theme: 'x_aurora',
     viz: 'glow', viz_album: true, pregame_minutes: 60, game_look: true, after_win_hours: 2, delay_preset: 'livetv', shuffle_minutes: 5,
     delay: {default: 35, 'nfl:CIN': 38}, team_settings: {},
     sports: {hockey: {look: false, win: 'short'}},
@@ -230,16 +246,19 @@ export function createMock() {
     return {on: s.on !== false, look: s.look ?? cfg.game_look, opp: s.opp ?? cfg.celebrate_opp, win: s.win || 'full'};
   };
   const momentsNow = () => MOMENTS.map((m) => ({...m, show: chosen[m.key] || null, on: isOn(m.key), left_out: leftOut[m.key] || []}));
-  const PALS = [{key: 'nfl:CIN', name: 'Cincinnati Bengals', primary: '#ff5014', secondary: '#ffffff'},
-    {key: 'nfl:BUF', name: 'Buffalo Bills', primary: '#0a5cff', secondary: '#ff1f3d'},
-    {key: 'nhl:DET', name: 'Detroit Red Wings', primary: '#ff1430', secondary: '#ffffff'},
-    {key: 'eng.1:ARS', name: 'Arsenal', primary: '#ff0107', secondary: '#ffffff'}];
+  // team colours: yours (cfg.team_colors), else the team's own
+  const colours = (key) => {
+    const own = ownColours(TEAM[key]), mine = cfg.team_colors[key] || {};
+    const lights = Object.fromEntries(['primary', 'secondary'].map((k) => [k, mine[k] ? hexOf(lift(rgbOf(mine[k]))) : own[k]]));
+    return {lights, own, custom: !!cfg.team_colors[key]};
+  };
+  const pals = () => cfg.teams.map((key) => ({key, name: TEAM[key]?.name || key, ...colours(key).lights}));
   const celebrations = async () => ({
     moments: momentsNow(),
     shows: [...(await presets), ...mine],
-    palettes: PALS,
+    palettes: pals(),
     sports: [['football', 'Football', 'nfl'], ['hockey', 'Hockey', 'nhl'], ['soccer', 'Soccer', 'eng.1']]
-      .map(([key, name, lg]) => ({key, name, ...sport(key), teams: PALS.filter((x) => x.key.startsWith(lg + ':'))})),
+      .map(([key, name, lg]) => ({key, name, ...sport(key), teams: pals().filter((x) => x.key.startsWith(lg + ':'))})),
     ball: !momentsOff.includes('football:ball'),
     roles: allRoles(),
     lights: Object.fromEntries(allRoles().map((r) => [r.id, Object.keys(roles).filter((k) => roles[k] === r.id)])),
@@ -270,7 +289,7 @@ export function createMock() {
       clock: `${Math.floor(Math.max(0, clock - (now - t0)) / 60)}:${String(Math.floor(Math.max(0, clock - (now - t0)) % 60)).padStart(2, '0')} - 3rd`};
     const picked = Object.keys(roles).length;
     return {
-      version: '2.0.0b13', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
+      version: '2.0.0b14', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
       feed_lag: 7, last_score: `+7 (${us}-${them})`, ago: Math.round(now - lastScoreAt), hist: hist().map(([a, c, p]) => [a, c, p]),
       muted: false, skipped: null, paused_until: pausedUntil,
       rules: (() => { const n = ruleNow(); return {hold: n.hold, vacation: n.vacation ? 'Vacation mode' : null, quiet: n.quiet_rooms.map((a) => AREAS.find((x) => x.id === a)?.name || a),
@@ -310,6 +329,19 @@ export function createMock() {
       return {roles: allRoles(), lights: {...roles}};
     },
     teams: (b) => { cfg.teams = b.teams; return {}; },
+    team_colors: (b) => {   // (as server.py: one colour, both, or reset; a colour back to the team's own is forgotten)
+      const key = b.team, own = ownColours(TEAM[key]);
+      if (!TEAM[key]) throw new Error('unknown team');
+      const want = b.reset ? {} : {...(cfg.team_colors[key] || {})};
+      for (const k of ['primary', 'secondary']) {
+        if (b.reset || !(k in b)) continue;
+        if (!b[k]) { delete want[k]; continue; }
+        if (Math.max(...rgbOf(b[k])) < 30) throw new Error('That colour is too dark for lights: they’d just look off. Pick a brighter one.');
+        if (hexOf(lift(rgbOf(b[k]))) === own[k]) delete want[k]; else want[k] = b[k].toLowerCase();
+      }
+      if (Object.keys(want).length) cfg.team_colors[key] = want; else delete cfg.team_colors[key];
+      return {team: key, ...colours(key)};
+    },
     team: (b) => {
       const t = cfg.team_settings[b.key] = {...(cfg.team_settings[b.key] || {})};
       for (const k of ['devices', 'watch']) if (k in b) t[k] = b[k];
@@ -362,7 +394,7 @@ export function createMock() {
     if (p === 'rules') return {rules: JSON.parse(JSON.stringify(rules)), ha: true, now: ruleNow(), paused_until: pausedUntil, held};
     if (p === 'ha/entities') return {bed: SENSORS, vacation: VACATION};
     if (p === 'config') return JSON.parse(JSON.stringify(cfg));
-    if (p === 'teams') return {teams: (TEAMS[params.get('league')] || []).map((t) => ({...t, on: cfg.teams.includes(t.key)}))};
+    if (p === 'teams') return {teams: (TEAMS[params.get('league')] || []).map((t) => ({...t, on: cfg.teams.includes(t.key), ...colours(t.key)}))};
     if (p === 'ha/catalog') return {entities: ENTITIES.map((e) => ({...live(e), role: roles[e.id] || null})), floors: FLOORS, areas: AREAS, labels: LABELS, rich: true, device: 'ha1', options: {}, map: JSON.parse(JSON.stringify(lightMap)), roles: allRoles()};
     if (p === 'ha/states') return {states: Object.fromEntries(ENTITIES.map((e) => { const x = live(e); return [e.id, {on: x.on, rgb: x.rgb, bri: x.bri, available: x.available}]; }))};
     if (p === 'sounds') return {builtin: {horn: 'Goal horn', horn_crowd: 'Goal horn + crowd', airhorn: 'Air horn', crowd: 'Crowd cheer', charge: 'Charge! bugle', fanfare: 'Victory fanfare', whistle: 'Referee whistle', drums: 'Stadium drums', sad: 'Sad trombone'},
