@@ -6,6 +6,7 @@ import {api, toast} from '../api.js';
 import {plate, setting, check, empty} from '../components.js';
 import {teamTint} from '../color.js';
 import {store, team, loadLeague, loadConfig, refreshStatus, ensureTeams, leagueName} from '../store.js';
+import {pair, editColours} from '../teamcolours.js';
 
 const SPORT_ORDER = ['Football', 'Hockey', 'Basketball', 'Baseball', 'Soccer'];
 
@@ -99,6 +100,7 @@ export function render(root, {embedded} = {}) {
         h('button', {class: 'tm-main', 'aria-expanded': String(isOpen), onClick: () => { open = isOpen ? null : key; drawMine(); }},
           h('span', {class: 'tm-name'}, t.name),
           h('span', {class: 'tm-sub'}, summary.flatMap((x, j) => (j ? [h('span', {class: 'sep'}, '·'), x] : [x])))),
+        pair(t),
         h('div', {class: 'tm-moves'},
           h('button', {class: 'btn btn-ghost btn-icon btn-sm', 'aria-label': `Move ${t.name} up`, disabled: i === 0, onClick: () => move(-1)}, icon('arrowUp', 15)),
           h('button', {class: 'btn btn-ghost btn-icon btn-sm', 'aria-label': `Move ${t.name} down`, disabled: i === list.length - 1, onClick: () => move(1)}, icon('arrowDown', 15))),
@@ -114,6 +116,10 @@ export function render(root, {embedded} = {}) {
     const chosen = new Set(s.devices || dev.map((d) => d.id));
     const devName = (d) => d.name || {homeassistant: 'Home Assistant', twinkly: 'Twinkly', preview: 'Preview'}[d.type] || d.type;
     return h('div', {class: 'tm-detail'},
+      setting('Colours on the lights', t.custom ? 'Yours: the lights, celebrations and previews use them.'
+        : 'The team’s own. Change one if it looks like a rival’s on your lights.',
+      h('div', {class: 'tm-colours'}, pair(t, 'lg'),
+        h('button', {class: 'btn btn-sm', onClick: () => editColours([key], () => drawMine())}, icon('palette', 15), 'Change'))),
       setting('How you watch them', s.watch ? `Their TV delay: ${Math.round(delayOf(key))} s. Snap! taps fine-tune it.` : 'Same as your TV setting, unless they’re on another channel or app.',
         h('select', {class: 'select', 'aria-label': `How you watch ${t.name}`, onChange: (e) => setTeam(key, {watch: e.target.value || null})},
           h('option', {value: '', selected: !s.watch}, 'Same as everything'),

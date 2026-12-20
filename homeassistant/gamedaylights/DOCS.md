@@ -52,7 +52,10 @@ stays as it is until a celebration plays. So football can be colours all game wh
 for goals and the win.
 
 The **Teams** page is who you follow, in what order (when two play at once, the higher one wins), how you
-watch each one (its TV delay) and, if you have more than one device, which of them its games use.
+watch each one (its TV delay) and, if you have more than one device, which of them its games use. Each team
+shows its two colours as your lights wear them: **Change** picks another for either one (or swaps them), for
+when two teams look alike on your lights. The **Game** page shows both teams of this game side by side and says
+when they look alike; **Team colours** there changes either one, the opponent's too.
 
 Football teams get a short, calm celebration on each of their first downs (**Chains**). Change it on the
 Celebrations page, or switch first downs off there.

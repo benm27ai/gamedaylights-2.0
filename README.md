@@ -113,7 +113,8 @@ with its address and a long-lived access token (your Home Assistant profile → 
 
 1. **Home Assistant:** found by itself in the add-on; elsewhere, its address and a token.
 2. **Lights:** tick the lights that join in, and pick team colours or flash on scores for each.
-3. **Teams:** any mix of leagues. The order sets priority when two play at once.
+3. **Teams:** any mix of leagues. The order sets priority when two play at once. Each team's two colours
+   can be changed, so two teams that look alike on your lights don't.
 4. **Your TV:** antenna, cable, a live TV app or streaming sets a starting delay. Fine-tune it with a
    couple of taps during your first game (**Snap!**, **Puck drop!**, **Basket!**, **Pitch!** or
    **Kick-off!**).

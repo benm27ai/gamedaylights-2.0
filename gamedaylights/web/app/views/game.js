@@ -6,6 +6,7 @@ import {api, act, toast} from '../api.js';
 import {plate, panel, seg, stepper, empty, notice} from '../components.js';
 import {teamTint} from '../color.js';
 import {store, team, refreshStatus, leagueName} from '../store.js';
+import {pair, clash, editColours} from '../teamcolours.js';
 
 export function render(root, {go}) {
   let delay = null, dragging = false, hist = [], pauseOpen = false;
@@ -212,12 +213,23 @@ export function render(root, {go}) {
           held && !r.hold ? `Held back a celebration at ${when(held.at)}` : null].filter(Boolean).join(' · ')),
         icon('chevron', 14))
       : null;
+    // this game's (or the next one's) two teams, in their colours on the lights: change one if they look alike
+    const n = s.next_game, nk = n && (s.teams.find((k) => k.endsWith(':' + n.abbr)) || s.teams[0]);
+    const vs = g ? [g.team, g.opp] : n && nk ? [nk, `${nk.split(':')[0]}:${n.opp_abbr}`] : null;
+    const [us, them] = vs ? vs.map(team) : [];
+    const alike = vs && !away ? clash(us, them) : null;
+    const colours = vs && !away ? h('div', {class: 'stack-sm'},
+      h('div', {class: 'gm-colours'}, pair(us), h('b', null, us.abbr), h('span', {class: 'vs'}, 'vs'), pair(them), h('b', null, them.abbr),
+        h('span', {class: 'spacer'}),
+        h('button', {class: 'btn btn-ghost btn-sm', onClick: () => editColours(vs, () => drawLights(store.status))}, icon('palette', 15), 'Team colours')),
+      alike ? notice(`${alike} Change one so you can tell them apart.`, 'warn') : null) : null;
     mount(lightsNow,
       h('div', {class: 'panel-head'}, h('div', {class: 'h2'}, h('div', {class: 'eyebrow', style: 'margin-bottom:6px'}, 'On the lights'),
         h('span', {class: 'now-what'}, s.playing ? eq() : h('span', {class: ['dot', (g && g.state === 'in') || s.theme_now ? 'ok' : '']}), what)),
       s.paused_until || r.vacation ? null : pause),
       h('div', {class: 'panel-body stack-sm'},
         rules,
+        colours,
         bits.length ? h('div', {class: 'muted small'}, bits.join(' · ')) : h('div', {class: 'muted small'}, 'No lights picked yet. ', h('a', {href: '#/lights'}, 'Pick lights')),
         s.paused_until || r.vacation ? null : g
           ? h('div', {class: 'row-wrap', style: 'margin-top:6px'},

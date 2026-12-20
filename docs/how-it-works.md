@@ -177,6 +177,16 @@ colours that don't (blue and red would make pink) they fade gently through dark 
 **Team colours** come from ESPN, brightened for LEDs: dark navy looks like nothing on an LED. A few
 teams have hand-tuned colours in `colors.py`. Pull requests that tune more teams are welcome.
 
+You can choose your own for any team, either colour or both (`team_colors` in the config: team key to
+`{"primary", "secondary"}`, `POST /api/team_colors` with `team` and a colour, `null` for the team's own, or
+`reset`). They win over ESPN's and the tuned ones everywhere `colors.palette()` is used: the team look,
+celebrations, who has the ball, their scores, Twinkly and the previews. A change during a game reaches the
+lights at once (the engine's `recolour`). A colour is shown at full brightness, like ESPN's; one too dark to
+show (its brightest channel under 30 of 255) is refused, and one that comes out the same as the team's own is
+forgotten. The **Teams** page shows each team's two colours as the lights wear them, with **Change**; the
+**Game** page shows this game's (or the next one's) two teams side by side and says when they look alike on
+lights (OKLab distance under 0.08 between the primaries, or between both colours, either way round).
+
 | Event | Pixel effect (Twinkly, preview) | Length (theirs) | Home Assistant lights (default celebration) |
 |---|---|---|---|
 | Touchdown | Fill from the bottom, strobe with a white wave, settle | 15 s (12 s) | Swell |

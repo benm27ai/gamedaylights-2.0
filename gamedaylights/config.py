@@ -47,6 +47,8 @@ DEFAULT_CONFIG = {
     "delay_preset": None,
     "delay": {"default": 40.0},   # per team ("nfl:CIN": 8.0) or league ("nhl": 41.0) once set, else default
     "team_settings": {},    # team key -> overrides of TEAM_DEFAULTS (what the lights do is set per sport: "sports")
+    "team_colors": {},      # team key -> {"primary": "#rrggbb", "secondary": "#rrggbb"}: colours you chose for the
+                            # lights, either or both (colors.palette); missing: the team's own
     "celebrations": {},     # moment ("football:td", "football:opp_td", "football:win" ...) -> show id; missing = shows.default_for
     "shows": [],            # celebrations you made in the timeline editor (see shows.py)
     "roles": [],            # your own light roles: [{"id": "r_...", "name", "game": "team" | "asis"}] (shows.py)
