@@ -30,6 +30,9 @@ between neighbours; a moment can leave some lights out (`skip`), which then stay
 House rules (rules.py) can make a room quiet: its team lights (`quiet`) go back to how they were and sit
 everything out until the quiet time is over, then join the team look again.
 Team lights are saved before the game and put back exactly afterwards (colour mode, colour, brightness, on/off).
+Whenever lights go back to how they were, each one is checked once its fade has ended (check_back): a command
+lost on the way (a busy Zigbee network, just after a celebration went to every light) or half done (some bulbs
+drop the colour when it fades together with the brightness) is sent again, one part at a time.
 """
 import json
 import os
@@ -47,7 +50,7 @@ COLOR_MODES = {"hs", "xy", "rgb", "rgbw", "rgbww"}
 ANNOUNCE = 1048576                  # MediaPlayerEntityFeature.MEDIA_ANNOUNCE
 # what to send back for each colour mode (attribute in the state -> same name in light.turn_on)
 RESTORE_ATTR = {"hs": "hs_color", "xy": "xy_color", "rgb": "rgb_color", "rgbw": "rgbw_color",
-                "rgbww": "rgbww_color", "color_temp": "color_temp_kelvin"}
+                "rgbww": "rgbww_color", "color_temp": "color_temp_kelvin", "white": "white"}
 
 
 def in_addon():
@@ -103,12 +106,22 @@ def can_color(st):
 
 
 def snapshot(st):
-    """What to put back later: on/off, brightness and the colour in the light's current colour mode."""
+    """What to put back later: on/off, brightness and the colour in the light's current colour mode. An RGBW
+    light in its white mode is put back in it (white, at its brightness). A light that doesn't say which mode
+    it's in keeps the colour it shows, in the first form it gives."""
     a = st.get("attributes") or {}
     mode = a.get("color_mode")
     attr = RESTORE_ATTR.get(mode)
+    value = a.get(attr) if attr else None
+    if attr == "white":
+        value = a.get("brightness") or 255
+    elif attr is None and st.get("state") == "on" and mode not in ("onoff", "brightness"):
+        for k in ("color_temp_kelvin", "hs_color", "xy_color", "rgb_color"):
+            if a.get(k) is not None:
+                attr, value = k, a[k]
+                break
     return {"on": st.get("state") == "on", "bri": a.get("brightness"),
-            "attr": attr, "value": a.get(attr) if attr else None, "effect": a.get("effect")}
+            "attr": attr, "value": value, "effect": a.get("effect")}
 
 
 def restore_calls(entity, s, transition=1, fade_off=False):
@@ -116,10 +129,13 @@ def restore_calls(entity, s, transition=1, fade_off=False):
     off gets its old colour back first (so it comes on as it used to, next time), then goes off: at once, or
     (fade_off) fading out over the same time."""
     body = {"entity_id": entity, "transition": transition}
-    if s.get("bri"):
-        body["brightness"] = s["bri"]
-    if s.get("attr") and s.get("value") is not None:
-        body[s["attr"]] = s["value"]
+    if s.get("attr") == "white":   # white mode, at its brightness
+        body["white"] = s.get("value") or s.get("bri") or 255
+    else:
+        if s.get("bri"):
+            body["brightness"] = s["bri"]
+        if s.get("attr") and s.get("value") is not None:
+            body[s["attr"]] = s["value"]
     calls = []
     if s["on"] or len(body) > 2:
         calls.append(("turn_on", body))
@@ -128,8 +144,58 @@ def restore_calls(entity, s, transition=1, fade_off=False):
     return calls
 
 
+def again_calls(entity, s):
+    """Like restore_calls, but at once and one part at a time (the colour, then the brightness): for a light
+    that missed going back, or did half of it."""
+    domain = entity.split(".", 1)[0]
+    if domain != "light" or not s["on"]:
+        return [("turn_on" if s["on"] else "turn_off", {"entity_id": entity})]
+    if s.get("attr") == "white":
+        return [("turn_on", {"entity_id": entity, "white": s.get("value") or s.get("bri") or 255})]
+    calls = []
+    if s.get("attr") and s.get("value") is not None:
+        calls.append(("turn_on", {"entity_id": entity, s["attr"]: s["value"]}))
+    if s.get("bri"):
+        calls.append(("turn_on", {"entity_id": entity, "brightness": s["bri"]}))
+    return calls or [("turn_on", {"entity_id": entity})]
+
+
+def back_as_saved(st, s):
+    """Whether a light shows what was saved, give or take the rounding lights do. None: can't tell (it's
+    unavailable, or gone)."""
+    if not st or st.get("state") not in ("on", "off"):
+        return None
+    on = st["state"] == "on"
+    if on != s["on"] or not on:
+        return on == s["on"]
+    a = st.get("attributes") or {}
+    attr, want = s.get("attr"), s.get("value")
+    if attr == "white":
+        return a.get("color_mode") == "white" and (not a.get("brightness") or abs(a["brightness"] - want) <= 5)
+    if s.get("bri") and a.get("brightness") is not None and abs(a["brightness"] - s["bri"]) > 5:
+        return False
+    if not attr or want is None:
+        return True
+    got = a.get(attr)
+    if got is None:
+        return False
+    if attr == "color_temp_kelvin":
+        return abs(got - want) <= max(60, want * 0.03)
+    if attr == "hs_color":
+        dh = abs(got[0] - want[0]) % 360
+        return min(dh, 360 - dh) <= 4 and abs(got[1] - want[1]) <= 4
+    if attr == "xy_color":
+        return all(abs(g - w) <= 0.012 for g, w in zip(got, want))
+    return all(abs(g - w) <= 10 for g, w in zip(got, want))   # rgb, rgbw, rgbww
+
+
 class HomeAssistant(SceneDriver):
     type = "homeassistant"
+    # shared by every copy of the driver (a reload makes a new one mid-game): which lights were taken since a
+    # check was due (each take adds one), the last command sent to each, and how lights that went back but
+    # aren't checked yet should be (the next celebration, if it comes first, saves that, not a half-way state)
+    claims, sent, pending = {}, {}, {}
+    check_after, check_gap = 1.5, 2.5   # the check: this long after the fade back ends, then between tries
 
     def __init__(self, cfg, state):
         super().__init__(cfg, state)
@@ -148,6 +214,7 @@ class HomeAssistant(SceneDriver):
         self.speaker_ids = list(cfg.get("speakers") or [])
         self.announce = set()      # speakers that play over what's on
         self.volume = int(cfg.get("volume", 40))
+        self.report = None         # (kind, text, detail): the engine's activity log
 
     def assign(self, lights=None):
         """Each picked light's role (role_of), and the lights in team colours (team_ids) and the ones left as
@@ -222,11 +289,8 @@ class HomeAssistant(SceneDriver):
         for g, c in groups:
             if not g:
                 continue
-            try:
-                self.api.call("turn_on", {"entity_id": g, "rgb_color": [int(max(0, min(255, v))) for v in c],
-                                          "brightness": int(bri), "transition": transition})
-            except Exception as e:
-                log("home assistant error:", e)
+            self._call("turn_on", {"entity_id": g, "rgb_color": [int(max(0, min(255, v))) for v in c],
+                                   "brightness": int(bri), "transition": transition})
 
     # ---- take over / give back ----
     def take_over(self):
@@ -234,8 +298,9 @@ class HomeAssistant(SceneDriver):
             return
         if self.saved is None:   # else: never restored (restart mid-game), the saved state is still the real one
             lights = self.api.lights()
-            self.saved = {i: snapshot(lights[i]) for i in self.team_ids if i in lights and i not in self.quiet}
+            self.saved = {i: self.was(i, lights[i]) for i in self.team_ids if i in lights and i not in self.quiet}
             log(f"{self.name}: saved {len(self.saved)} light(s)")
+        self.claim(self.saved)
         self.active = True
 
     def adopt(self, old):
@@ -245,11 +310,14 @@ class HomeAssistant(SceneDriver):
         old.gen += 1   # its celebration, if one is playing, stops
         saved = dict(old.saved or {})
         keep = set(self.team_ids)
-        for i, s in saved.items():
-            if i not in keep:
-                for service, body in restore_calls(i, s):
-                    self._call(service, body)
+        gone = {i: s for i, s in saved.items() if i not in keep}
+        prev = {i: self.sent.get(i) for i in gone}
+        for i, s in gone.items():
+            for service, body in restore_calls(i, s):
+                self._call(service, body)
+        self.check_back(gone, prev, 1 + self.check_after)
         self.saved = {i: s for i, s in saved.items() if i in keep}
+        self.claim(self.saved)
         new = [i for i in self.team_ids if i not in saved and i not in old.quiet]
         if new:
             self.later = (dict(self.role_of), list(self.team_ids), list(self.ball_ids))
@@ -304,15 +372,18 @@ class HomeAssistant(SceneDriver):
         if not self.active or not self.ok:
             return
         saved = dict(self.saved or {})
-        for i in self.team_ids:
-            s = saved.pop(i, None) if i in gone else None
-            for service, body in restore_calls(i, s) if s else ():
+        quieted = {i: saved.pop(i) for i in self.team_ids if i in gone and i in saved}
+        prev = {i: self.sent.get(i) for i in quieted}
+        for i, s in quieted.items():
+            for service, body in restore_calls(i, s):
                 self._call(service, body)
+        self.check_back(quieted, prev, 1 + self.check_after)
         back = [i for i in self.team_ids if i in back]
         if back:
             try:
                 lights = self.api.lights()
-                saved.update({i: snapshot(lights[i]) for i in back if i in lights})
+                saved.update({i: snapshot(lights[i]) for i in back if i in lights})   # (as it is now: you may have changed it)
+                self.claim(back)
             except Exception as e:
                 log("home assistant error:", e)
                 back = []
@@ -331,14 +402,12 @@ class HomeAssistant(SceneDriver):
         if self.saved and not self.ok:
             return   # unreachable: keep what we saved and try again later
         if self.saved:
-            for i, s in self.saved.items():
-                if i in self.given_back:   # faded back already, as the celebration ended
-                    continue
+            back = {i: s for i, s in self.saved.items() if i not in self.given_back}   # (the rest faded back already)
+            prev = {i: self.sent.get(i) for i in back}
+            for i, s in back.items():
                 for service, body in restore_calls(i, s):
-                    try:
-                        self.api.call(service, body)
-                    except Exception as e:
-                        log("home assistant error:", e)
+                    self._call(service, body)
+            self.check_back(back, prev, 1 + self.check_after)
             self.saved = None
             log(f"{self.name}: lights back to how they were")
         self.active, self.brief = False, False
@@ -459,13 +528,13 @@ class HomeAssistant(SceneDriver):
     def give_back(self, ids, transition):
         """Team lights fade straight back to how they were before we took them (release() then leaves them be)."""
         saved = self.saved or {}
-        for i in ids:
-            s = saved.get(i)
-            if s is None or i in self.given_back:
-                continue
+        back = {i: saved[i] for i in ids if i in saved and i not in self.given_back}
+        prev = {i: self.sent.get(i) for i in back}
+        for i, s in back.items():
             for service, body in restore_calls(i, s, transition, fade_off=True):
                 self._call(service, body)
             self.given_back.add(i)
+        self.check_back(back, prev, transition + self.check_after)
 
     def _flash(self, make, lane, flash):
         """One lane on lights left as they are: the ones that are on right now (and switches, on or not), then
@@ -473,28 +542,108 @@ class HomeAssistant(SceneDriver):
         self.flashing.add(lane)
         try:
             now = self.api.switchables()
-            before = {i: snapshot(now[i]) for i in flash
-                      if i in now and (now[i]["state"] == "on" or i.startswith("switch."))}
+            was = {i: self.was(i, now[i]) for i in flash if i in now}
+            before = {i: s for i, s in was.items() if s["on"] or i.startswith("switch.")}
             if not before:
                 return
             ids = [i for i in flash if i in before]   # still in map order
+            self.claim(ids)
             plan = make({lane: len(ids)})
             t0 = time.time()
             for c in plan["lanes"][lane]:
                 self._wait(t0 + c["t"])
                 self._send(part(ids, c), c, self.kinds, before)
             self._wait(t0 + plan["ends"][lane])
+            prev = {i: self.sent.get(i) for i in ids}
             self._send(ids, {"rgb": "current", "tr": plan["back"]}, self.kinds, before)   # back as they were
+            self.check_back({i: before[i] for i in ids}, prev, plan["back"] + self.check_after)
         except Exception as e:
             log("home assistant flash error:", e)
         finally:
             self.flashing.discard(lane)
 
     def _call(self, service, body, domain="light"):
+        ids = body.get("entity_id")
+        for i in ids if isinstance(ids, list) else [ids]:
+            self.sent[i] = service
         try:
             self.api.call(service, body, domain=domain)
         except Exception as e:
             log("home assistant error:", e)
+
+    # ---- making sure lights really went back ----
+    def claim(self, ids):
+        """These lights are ours again (a celebration, the team look): a check still due on them is off."""
+        for i in ids:
+            self.claims[i] = self.claims.get(i, 0) + 1
+
+    def was(self, i, st):
+        """How a light is, to put it back to after a celebration: as it should be after going back from the last
+        one, if that isn't checked yet (a few seconds), else as it is."""
+        return self.pending.get(i) or snapshot(st)
+
+    def check_back(self, saved, prev, after):
+        """`after` seconds from now (once the fade back has ended), check that each light in saved (entity ->
+        snapshot) is back as it was, and send it again if not. prev: the command each one had before going back
+        (one switched off since by someone else is left off)."""
+        if not saved:
+            return
+        tokens = {i: self.claims.get(i, 0) for i in saved}
+        self.pending.update(saved)
+        threading.Thread(target=self._check_back, args=(dict(saved), dict(prev), tokens, after), daemon=True).start()
+
+    def _check_back(self, saved, prev, tokens, after):
+        try:
+            self._check(saved, prev, tokens, after)
+        finally:
+            for i, s in saved.items():
+                if self.pending.get(i) is s:
+                    self.pending.pop(i, None)
+
+    def _check(self, saved, prev, tokens, after, tries=3):
+        resent, names, wait = set(), {}, after
+        for n in range(tries):
+            time.sleep(wait)
+            wait = self.check_gap
+            try:
+                now = self.api.switchables()
+            except Exception as e:
+                log(f"{self.name}: couldn't check the lights went back: {e}")
+                continue
+            wrong = []
+            for i, s in saved.items():
+                if self.claims.get(i, 0) != tokens[i]:
+                    continue   # taken again since (the next celebration, the game): not for this check
+                st = now.get(i)
+                names[i] = ((st or {}).get("attributes") or {}).get("friendly_name") or i
+                if back_as_saved(st, s) is not False:
+                    continue
+                if s["on"] and st["state"] == "off" and prev.get(i) != "turn_off":
+                    continue   # switched off since, by you or an automation: leave it off
+                wrong.append(i)
+            if not wrong:
+                break
+            if n == tries - 1:
+                log(f"{self.name}: {', '.join(wrong)} still not back to how they were")
+                self._report("problem", f"{who(names, wrong)} didn\u2019t go back to how {it(wrong)} {was(wrong)}",
+                             "Sent it three times, but Home Assistant still shows it differently. Check the light in Home Assistant.")
+                return
+            log(f"{self.name}: {', '.join(wrong)} didn't go back to how they were: sending it again")
+            for i in wrong:
+                for service, body in again_calls(i, saved[i]):
+                    self._call(service, body, domain=i.split(".", 1)[0])
+            resent.update(wrong)
+        if resent:
+            fixed = sorted(resent)
+            self._report("back", f"{who(names, fixed)} back to how {it(fixed)} {was(fixed)}",
+                         "Home Assistant missed it the first time, so GamedayLights sent it again")
+
+    def _report(self, kind, text, detail):
+        if self.report:
+            try:
+                self.report(kind, text, detail)
+            except Exception as e:
+                log("activity:", e)
 
     def status(self):
         return dict(super().status(), team_lights=len(self.team_ids), flash_lights=len(self.flash_ids),
@@ -516,6 +665,20 @@ CATALOG_TPL = """{%- set ns = namespace(e=[], f=[], a=[], l=[]) -%}
 {%- for a in areas() -%}{%- set ns.a = ns.a + [[a, area_name(a), floor_id(a)]] -%}{%- endfor -%}
 {%- for x in labels() -%}{%- set ns.l = ns.l + [[x, label_name(x)]] -%}{%- endfor -%}
 {{ {"e": ns.e, "f": ns.f, "a": ns.a, "l": ns.l} | to_json }}"""
+
+
+def who(names, ids):
+    """Kitchen pendant 1 / Kitchen pendant 1 and Island / 3 lights."""
+    n = [names.get(i, i) for i in ids]
+    return n[0] if len(n) == 1 else f"{n[0]} and {n[1]}" if len(n) == 2 else f"{len(n)} lights"
+
+
+def it(ids):
+    return "it" if len(ids) == 1 else "they"
+
+
+def was(ids):
+    return "was" if len(ids) == 1 else "were"
 
 
 def part(ids, c):

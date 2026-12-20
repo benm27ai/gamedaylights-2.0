@@ -102,6 +102,8 @@ class Engine:
                 d.quiet = set(self.quiet)
             if hasattr(d, "roles"):   # and the light roles (yours as well as the built-in two)
                 d.roles = shows.roles(self.cfg)
+            if hasattr(d, "report"):  # and say in the activity log when a light needed telling twice to go back
+                d.report = self.note
             d.start()
             old = handover.pop(d.id, None)
             if old is not None:

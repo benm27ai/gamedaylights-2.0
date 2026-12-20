@@ -37,6 +37,8 @@ class FakeHA:
         self.templates = []        # templates it was asked
         self.limelight = None      # Limelight's engine status over the websocket; None = not installed
         self.ws_sessions = 0
+        self.lose = None       # (service, body) -> True: that command is lost on the way (a busy Zigbee network)
+        self.halfway = set()   # lights that drop the colour of a fade that also changes brightness (some IKEA bulbs)
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -146,14 +148,22 @@ class FakeHA:
                 if service == "play_media":
                     return self.send([])
                 ids = body["entity_id"] if isinstance(body["entity_id"], list) else [body["entity_id"]]
+                if fake.lose and fake.lose(service, body):
+                    return self.send([])
                 for i in ids:
                     st = fake.lights[i]
                     st["state"] = "on" if service == "turn_on" else "off"
-                    for k in ("brightness", "rgb_color", "hs_color", "color_temp_kelvin"):
-                        if k in body:
+                    if "white" in body:   # an RGBW light's white mode, at that brightness
+                        st["attributes"].update(color_mode="white", brightness=body["white"])
+                    half = i in fake.halfway and body.get("transition") and "brightness" in body
+                    for k in ("brightness", "rgb_color", "hs_color", "color_temp_kelvin", "xy_color"):
+                        if k in body and not (k != "brightness" and half):
                             st["attributes"][k] = body[k]
-                            if k != "brightness":
-                                st["attributes"]["color_mode"] = {"rgb_color": "rgb", "hs_color": "hs",
+                            if k != "brightness":   # (one colour at a time, as Home Assistant shows it)
+                                for o in ("rgb_color", "hs_color", "color_temp_kelvin", "xy_color"):
+                                    if o != k:
+                                        st["attributes"][o] = None
+                                st["attributes"]["color_mode"] = {"rgb_color": "rgb", "hs_color": "hs", "xy_color": "xy",
                                                                   "color_temp_kelvin": "color_temp"}[k]
                 self.send([])
 
@@ -165,6 +175,7 @@ class FakeHA:
 class TestHomeAssistant(unittest.TestCase):
     def setUp(self):
         self.fake = FakeHA()
+        ha.HomeAssistant.pending, ha.HomeAssistant.claims = {}, {}   # (each test's lights are its own)
         self.state = State(Path(tempfile.mkdtemp()) / "state.json")
 
     def tearDown(self):
@@ -258,6 +269,76 @@ class TestHomeAssistant(unittest.TestCase):
         self.assertEqual(self.fake.calls[n:], [])   # back already: nothing sent twice
         self.assertIsNone(self.state["saved"].get("h"))
         self.assertFalse(d.active or d.brief)
+
+    def test_lights_left_as_they_are_really_go_back(self):
+        """Kitchen pendants and the like, left as they are, join in a touchdown and must end exactly as they were:
+        an RGBW light in its white mode goes back to white, and one that missed going back (the command lost on
+        a busy Zigbee network, or a bulb that dropped the colour of a combined fade) is sent it again."""
+        L = self.fake.lights
+        L["light.island"] = light("on", "white", modes=("rgbw", "white"), brightness=200, name="Island")
+        L["light.pendant"] = light("on", "color_temp", brightness=150, color_temp_kelvin=3000, name="Kitchen pendant")
+        d = self.driver({"light.lamp": "team", "light.bulb": "flash", "light.island": "flash", "light.pendant": "flash"})
+        d.check_after, d.check_gap = 0.3, 0.3
+        notes = []
+        d.report = lambda *a: notes.append(a)
+        self.fake.halfway.add("light.pendant")
+        lost = []
+        self.fake.lose = lambda service, body: (body["entity_id"] == "light.bulb" and body.get("transition") == 0.7
+                                                and not lost and not lost.append(1))   # (its first way back only)
+        show = {"length": 0.6, "back": 0.7, "lanes": {"team": [], "flash": [
+            {"start": 0, "dur": 0.6, "fx": "glow", "c1": "#ff0000", "b1": 1, "ease": 0}]}}
+        pal = {"hue": [(0, 34, 68), (105, 190, 40)]}
+        play = lambda: d._flash(lambda sizes: shows.compile(show, pal, sizes=sizes), "flash", ["light.bulb", "light.island", "light.pendant"])
+        play()
+        self.assertEqual(L["light.bulb"]["attributes"]["hs_color"], None)          # the way back was lost...
+        self.assertEqual(L["light.pendant"]["attributes"]["color_temp_kelvin"], None)   # ...or half done
+        self.assertEqual(L["light.island"]["attributes"]["color_mode"], "white")   # white mode: back at once
+        time.sleep(1.6)
+        bulb, pendant = L["light.bulb"]["attributes"], L["light.pendant"]["attributes"]
+        self.assertEqual((bulb["hs_color"], bulb["brightness"]), ([30, 80], 120))
+        self.assertEqual((pendant["color_mode"], pendant["color_temp_kelvin"], pendant["brightness"]), ("color_temp", 3000, 150))
+        self.assertEqual(L["light.island"]["attributes"]["brightness"], 200)
+        self.assertEqual(notes, [("back", "Bulb and Kitchen pendant back to how they were",
+                                  "Home Assistant missed it the first time, so GamedayLights sent it again")])
+        # the next one comes before the check could put the pendant right: it still goes back to 3000 K
+        self.fake.lose, d.check_after = None, 5
+        play()
+        play()
+        self.assertEqual(pendant["brightness"], 150)
+        time.sleep(0.3)
+        self.assertEqual(ha.HomeAssistant.pending["light.pendant"]["value"], 3000)
+
+    def test_checking_they_went_back_leaves_your_changes_alone(self):
+        """The check doesn't undo you: a light switched off since stays off, and one the next celebration has taken
+        is left to it. One that still isn't back after three tries is reported."""
+        L = self.fake.lights
+        d = self.driver({"light.bulb": "flash", "light.lamp": "flash", "light.white": "flash"})
+        d.check_after, d.check_gap = 0.2, 0.2
+        notes = []
+        d.report = lambda *a: notes.append(a)
+        saved = {i: ha.snapshot(L[i]) for i in ("light.bulb", "light.lamp", "light.white")}
+        L["light.bulb"]["state"] = "off"                                       # you switched it off
+        L["light.lamp"]["attributes"].update(color_mode="rgb", rgb_color=[255, 0, 0], color_temp_kelvin=None)
+        L["light.white"]["attributes"]["brightness"] = 10                      # never takes anything again
+        self.fake.lose = lambda service, body: "light.white" in json.dumps(body["entity_id"])
+        d.check_back(saved, {i: "turn_on" for i in saved}, 0.2)
+        d.claim(["light.lamp"])                                                # the next celebration has it
+        time.sleep(1.2)
+        self.assertEqual(L["light.bulb"]["state"], "off")
+        self.assertEqual(L["light.lamp"]["attributes"]["rgb_color"], [255, 0, 0])
+        self.assertEqual([(k, t) for k, t, _ in notes], [("problem", "White only didn\u2019t go back to how it was")])
+
+    def test_white_mode_and_a_light_that_says_no_mode(self):
+        s = ha.snapshot(light("on", "white", modes=("rgbw", "white"), brightness=180))
+        self.assertEqual((s["attr"], s["value"]), ("white", 180))
+        self.assertEqual(ha.restore_calls("light.x", s, 2), [("turn_on", {"entity_id": "light.x", "transition": 2, "white": 180})])
+        s = ha.snapshot(light("on", "unknown", brightness=90, hs_color=[200, 50]))
+        self.assertEqual((s["attr"], s["value"]), ("hs_color", [200, 50]))
+        self.assertEqual(ha.again_calls("light.x", s), [("turn_on", {"entity_id": "light.x", "hs_color": [200, 50]}),
+                                                         ("turn_on", {"entity_id": "light.x", "brightness": 90})])
+        self.assertTrue(ha.back_as_saved(light("on", "hs", brightness=92, hs_color=[202, 51]), s))   # (rounding)
+        self.assertFalse(ha.back_as_saved(light("on", "rgb", brightness=90, rgb_color=[255, 0, 0]), s))
+        self.assertIsNone(ha.back_as_saved({"state": "unavailable"}, s))
 
     def test_map_order_and_lights_left_out(self):
         d = self.driver({"light.lamp": "team", "light.strip": "team", "light.bulb": "team"})

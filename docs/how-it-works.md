@@ -422,11 +422,22 @@ properly.
 | Device | How it's driven | What's saved and restored |
 |---|---|---|
 | **Twinkly** | Logs in to the local API, switches to realtime mode, streams frames over UDP port 7777 (protocol v1, v2 or v3 depending on firmware; RGB or RGBW) | The mode it was in (movie, playlist, effect, off ...) |
-| **Home Assistant** (any light it controls: Hue, Zigbee, Z-Wave, Matter, Govee, WLED ...) | REST API: `light.turn_on` / `turn_off` (and `switch.*` for switches). In the add-on it uses the Supervisor's token; elsewhere a long-lived access token. Each picked light has a role: **team colours** (colour lights: team colours all game, and the celebration's team lane) or **flash on scores** (left alone except for the celebration's flash lane, and only if it's on: colours on colour lights, brightness on white lights, on/off on plain lights and switches) | On/off, brightness and colour in the light's own colour mode (hs, xy, rgb/rgbw/rgbww or colour temperature) |
+| **Home Assistant** (any light it controls: Hue, Zigbee, Z-Wave, Matter, Govee, WLED ...) | REST API: `light.turn_on` / `turn_off` (and `switch.*` for switches). In the add-on it uses the Supervisor's token; elsewhere a long-lived access token. Each picked light has a role: **team colours** (colour lights: team colours all game, and the celebration's team lane) or **flash on scores** (left alone except for the celebration's flash lane, and only if it's on: colours on colour lights, brightness on white lights, on/off on plain lights and switches) | On/off, brightness and colour in the light's own colour mode (hs, xy, rgb/rgbw/rgbww, colour temperature, or the white channel of an RGBW light in its white mode) |
 | **Preview** | Drawn in the web page | Nothing to restore |
 
 Twinkly lights get frames at 20 per second. Home Assistant lights get a few commands a second at most,
 each with a fade, because they go through radios and hubs that are rate-limited.
+
+Whenever Home Assistant lights go back to how they were (lights left as they are after a celebration, team
+lights at the end of a game or after a one-off celebration, a room going quiet), each one is checked once
+its fade back has ended (`check_back()` in the driver, 1.5 s after the fade). A light Home Assistant still
+shows differently, give or take the rounding bulbs do, is sent it again at once, the colour and then the
+brightness, up to three times 2.5 s apart. That covers a command lost on a busy Zigbee network just after
+a celebration went to every light, and bulbs that drop the colour when it fades together with the
+brightness. Until the check is done, a light counts as how it should be, so a celebration that starts in
+the meantime saves that and not a half-way state. A light you switch off, or that a celebration or the
+team look takes, during the check is left alone. **Activity** says when a light needed telling twice, and
+shows a problem if one still didn't go back.
 
 Version 2.0 dropped the direct drivers for Hue, Govee, Nanoleaf, WLED and the Hue Sync Box: those lights
 work through their Home Assistant integrations instead.
