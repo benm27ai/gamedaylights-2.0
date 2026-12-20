@@ -254,7 +254,7 @@ export function createMock() {
   const live = (e) => {
     const r = roles[e.id];
     if (!r || !e.on) return e;
-    if (e.kind === 'color' && r === 'team') {
+    if (e.kind === 'color' && r === 'team' && sport('football').look && !pausedUntil) {   // the game's team colours
       const k = (Math.floor(Date.now() / 4000) + e.id.length) % 3;
       return {...e, rgb: k === 2 ? '#202020' : '#fb4f14', bri: k === 2 ? .55 : .85};
     }
@@ -270,7 +270,7 @@ export function createMock() {
       clock: `${Math.floor(Math.max(0, clock - (now - t0)) / 60)}:${String(Math.floor(Math.max(0, clock - (now - t0)) % 60)).padStart(2, '0')} - 3rd`};
     const picked = Object.keys(roles).length;
     return {
-      version: '2.0.0b12', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
+      version: '2.0.0b13', setup_done: cfg.setup_done, game: pausedUntil || ruleNow().vacation ? null : g, league: 'nfl', delay, delay_key: 'nfl:CIN', delay_team: 'CIN',
       feed_lag: 7, last_score: `+7 (${us}-${them})`, ago: Math.round(now - lastScoreAt), hist: hist().map(([a, c, p]) => [a, c, p]),
       muted: false, skipped: null, paused_until: pausedUntil,
       rules: (() => { const n = ruleNow(); return {hold: n.hold, vacation: n.vacation ? 'Vacation mode' : null, quiet: n.quiet_rooms.map((a) => AREAS.find((x) => x.id === a)?.name || a),
@@ -344,7 +344,12 @@ export function createMock() {
       return {show: sh, msg: `Saved \u201c${sh.name}\u201d.`};
     },
     'shows/delete': (b) => { const i = mine.findIndex((x) => x.id === b.id); if (i >= 0) mine.splice(i, 1); for (const k of Object.keys(chosen)) if (chosen[k] === b.id) delete chosen[k]; return {}; },
-    'shows/try': (b) => { playing = b.show?.name || 'Celebration'; playingUntil = Date.now() / 1000 + (b.show?.length || 8); return {}; },
+    'shows/try': async (b) => {   // (answers as the lights start: in a game with team colours on, they go back to them)
+      const back = status().game && sport('football').look ? 'team' : 'was';
+      if (back === 'was') await new Promise((r) => setTimeout(r, 1300));   // into team colours first
+      playing = b.show?.name || 'Celebration'; playingUntil = Date.now() / 1000 + (b.show?.length || 8);
+      return {started: true, back};
+    },
   };
 
   return async (path, body) => {

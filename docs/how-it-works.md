@@ -250,7 +250,11 @@ when the celebration began, with its own brightness (a team light's is the team 
 from how the lights are, and a chase can leave each light as it found it. After a celebration the team
 lights blend back into team colours (or stay as they ended, for the loss), and flash lights that were on
 go back exactly as they were, over the celebration's **Fade back over** time (1.5 s unless you change it,
-up to 30 s).
+up to 30 s). When the lights were taken for that one celebration only (**Play on my lights** with no game
+on or with the game's team colours off, a test button with no game on, or any celebration in a game with
+team colours off), the team lights fade straight back to exactly how they were too, over the same time
+(the driver's `brief` take-over: `give_back()` puts each light back as it was saved, a light that was off
+fades out, and `release()` then leaves them be).
 
 **Between blocks** is set for each celebration (`gaps` in the show): **Hold the look** (`hold`, the
 default for built-in ones: a light keeps the look its last block left it in until its next block),
@@ -276,7 +280,10 @@ are kept in `moments_off`. Each moment's **Lights** button says which lights joi
 
 Pick a celebration for each moment, or open any of them in the timeline editor:
 drag blocks to move them, drag their edges to resize, double-click a lane to add one, preview it on
-your own lights in the page, and **Play on my lights** to try it for real. Select several blocks, on any
+your own lights in the page, and **Play on my lights** to try it for real. `POST /api/shows/try` answers
+as the lights start, with `back` (`"team"` in a game with team colours on, else `"was"`), and the preview
+plays along from then: with `"was"`, it ends with each light as it was just before (its live state from
+Home Assistant), and lights left as they are join in only if they're on. Select several blocks, on any
 rows, with Shift-click (Ctrl or ⌘ too) or by dragging a box round them on empty timeline; on a touch screen,
 turn on **Select** first, then tap them or draw the box. Ctrl/⌘+A selects every block. Drag any selected
 block and they all move together: left or right in time (each stays between the blocks around it), or up

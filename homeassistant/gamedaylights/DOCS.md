@@ -27,7 +27,8 @@ gets its own lane on the
 Celebrations timeline. Each light has a row there too, so one lamp can do something different, and the
 **Chase** and **Sparkle** blocks move from light to light in the order they sit on your map. A block's
 colour can be **Current** (each light as it was when the celebration began), and each celebration sets
-how long the lights take to fade back at the end. **Between blocks: Off** makes a light go dark wherever
+how long the lights take to fade back at the end. With no game on (and in a game with team colours off),
+**Play on my lights** puts every light back exactly as it was, and the preview plays along with it. **Between blocks: Off** makes a light go dark wherever
 its row has no block, so light can hop from lamp to lamp; a row with no blocks at all leaves its light
 alone. Select several blocks with Shift-click or by dragging a box round them (on a phone, turn on
 **Select**), across rows, and drag them together: in time, or up and down onto other rows (moved or copied,

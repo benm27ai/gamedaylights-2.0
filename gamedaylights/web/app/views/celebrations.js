@@ -820,9 +820,15 @@ export function render(root, {params, go}) {
     }
 
     // -- preview
-    let stageGroups = [];
+    // mirror: playing along with Play on my lights, with no game look to go back to: the lights start in team
+    // colours and end back as they were (the lights left as they are join in only if they're on), as the
+    // real ones do; else the preview is a celebration in a game, team lights going back to the team look
+    let stageGroups = [], mirror = false;
+    const wasOf = (id) => (id.startsWith('sample.') || !entity(id) ? S.ROOM_LIGHT : liveState(entity(id)) || S.OFF);
     function plan() {
       stageGroups = groupsOf(stageLights());
+      if (mirror) stageGroups = stageGroups.map((g) => (g.game === 'team' ? g : {...g, ids: g.ids.filter((id) => wasOf(id) !== S.OFF)}))
+        .filter((g) => g.ids.length);
       return S.compileFor(show, S.palFrom(pal()), stageGroups);
     }
     let cached = null;
@@ -838,7 +844,8 @@ export function render(root, {params, go}) {
     let stageMode = md ? 'map' : 'lanes', stageFloor = md?.floors[0]?.id ?? '', stagePlan = null, painted = null;
     function paintStage() {
       if (stageMode === 'map' && stagePlan) {
-        painted ||= painter({show, pal: S.palFrom(pal()), map: data.map, roles: data.roles, lights: data.lights, entity, total: show.length});
+        painted ||= painter({show, pal: S.palFrom(pal()), map: data.map, roles: data.roles, lights: data.lights, entity, total: show.length,
+          after: mirror ? 'was' : 'team'});
         stagePlan.paint(painted.at(t));
         clock.textContent = `${tc(Math.min(t, show.length))} / ${tc(show.length)}`;
         return;
@@ -851,8 +858,9 @@ export function render(root, {params, go}) {
       const home = new Map(team.map((id, i) => [id, {rgb: i % 2 ? P.secondary : P.primary, bri: 1}]));   // the team look
       for (const b of stage.querySelectorAll('.cb-bulb[data-light]')) {
         const id = b.dataset.light, w = where.get(id);
-        const s = !w ? S.ROOM_LIGHT : w.g.game === 'team' ? S.lightAt(p, t, w.g.lane, home.get(id), w.i, 'team')
-          : S.lightAt(p, t, w.g.lane, S.ROOM_LIGHT, w.i, 'asis');
+        const s = !w ? (mirror ? wasOf(id) : S.ROOM_LIGHT)
+          : w.g.game === 'team' ? S.lightAt(p, t, w.g.lane, home.get(id), w.i, 'team', mirror ? wasOf(id) : undefined)
+          : S.lightAt(p, t, w.g.lane, mirror ? wasOf(id) : S.ROOM_LIGHT, w.i, 'asis');
         const on = s.rgb && s.bri > 0.004;
         b.style.setProperty('--c', on ? `rgb(${s.rgb.map(Math.round).join(' ')})` : 'transparent');
         b.style.setProperty('--k', on ? (0.15 + 0.85 * s.bri).toFixed(3) : 0);
@@ -888,6 +896,7 @@ export function render(root, {params, go}) {
 
     function play() {
       if (t >= show.length) t = 0;
+      if (playing) cancelAnimationFrame(playing.raf);
       cached = plan();
       painted = null;
       const t0 = performance.now() - t * 1000;
@@ -903,14 +912,37 @@ export function render(root, {params, go}) {
     function stop() {
       if (playing) cancelAnimationFrame(playing.raf);
       playing = null;
+      if (mirror) { mirror = false; cached = null; painted = null; }
       paintPlay();
     }
     function paintPlay() {
       mount(playBtn, icon(playing ? 'stop' : 'play', 15), h('span', null, playing ? 'Stop' : 'Preview'));
     }
+    let trying = false;
     async function tryOnLights() {
-      const r = await act('shows/try', {show, team: pal().key || null});
-      if (r) { toast('Playing on your lights'); stop(); seek(0); play(); }
+      if (trying) return;
+      trying = true; paintTry();
+      stop(); seek(0);
+      try {
+        if (cat && data.ha) {   // how they are now, before the lights are taken: where the preview ends
+          const st = await api('ha/states').catch(() => null);
+          for (const e of cat.entities) if (st?.states?.[e.id]) Object.assign(e, st.states[e.id]);
+        }
+        const r = await act('shows/try', {show, team: pal().key || null});   // (answers as the lights start)
+        if (!r) return;
+        toast(r.back === 'team' ? 'Playing on your lights. A game’s on, so they go back to team colours after.' : 'Playing on your lights');
+        stop(); seek(0);
+        mirror = r.back !== 'team';
+        play();
+      } finally {
+        trying = false; paintTry();
+      }
+    }
+    function paintTry() {
+      tryBtn.disabled = trying;
+      tryBtn.classList.toggle('is-busy', trying);
+      mount(tryBtn, icon('bulb', 16), h('span', {class: 'cb-long'}, trying ? 'Getting ready…' : 'Play on my lights'),
+        h('span', {class: 'cb-short'}, trying ? 'Starting…' : 'My lights'));
     }
 
     // -- timeline
@@ -1612,8 +1644,8 @@ export function render(root, {params, go}) {
           h('div', {class: 'cb-field'}, h('label', null, 'When it ends'),
             seg([['team', 'Back to how they were'], ['hold', 'Stay as it ends']], show.end, (v) => { snapshot(); show.end = v; commit(); }, 'seg-sm'),
             h('span', {class: 'hint'}, show.end === 'team'
-              ? 'Team lights blend back to the team look; the rest go back to exactly how they were.'
-              : 'Team lights stay as the celebration ends, until the next one. The rest still go back to how they were.')),
+              ? 'In a game with team colours on, team lights blend back to them. Otherwise (Play on my lights, or a game with team colours off) every light goes back to exactly how it was, over the fade below. The preview shows a game; Play on my lights shows your lights.'
+              : 'Team lights stay as the celebration ends, until the next one (with no team colours on, they go back to how they were just after). The rest still go back to how they were.')),
           h('div', {class: 'cb-field'}, h('label', null, 'Between blocks'),
             seg(Object.entries(S.GAPS), show.gaps, (v) => { snapshot(); show.gaps = v; commit(); }, 'seg-sm'),
             h('span', {class: 'hint'}, GAP_HINT[show.gaps])),

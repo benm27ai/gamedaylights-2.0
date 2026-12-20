@@ -448,7 +448,12 @@ def make_handler(app):
                 if not any(d.ok for d in e.scenes):
                     raise ValueError("Home Assistant isn't connected, so there are no lights to play it on.")
                 key = b.get("team") if b.get("team") in cfg["teams"] else (cfg["teams"][0] if cfg["teams"] else None)
-                e.request(("show", b.get("show") or {}, key))
+                reply = {"back": "was", "started": threading.Event()}
+                e.request(("show", b.get("show") or {}, key, reply))
+                # answer as it starts, so the page's preview plays along: "back" says where the lights go after
+                # it (the team look, in a game with it on; else how they were)
+                started = reply["started"].wait(8)
+                return {"started": started, "back": reply["back"]}
             elif p == "/api/tap":
                 return {"msg": e.tap()}
             elif p == "/api/saw":

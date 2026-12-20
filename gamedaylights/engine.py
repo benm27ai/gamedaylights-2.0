@@ -166,11 +166,14 @@ class Engine:
     def limelight_on(self, max_age=10.0):
         return self.rules.check(max_age)["hold"] == "A Limelight show is playing"
 
-    def take_over(self, pixels=True, scenes=True, ids=None):
-        """ids: only these device ids (the lights picked for a team); None = all."""
+    def take_over(self, pixels=True, scenes=True, ids=None, brief=False):
+        """ids: only these device ids (the lights picked for a team); None = all. brief: for one celebration
+        only (no game look to go back to): when it ends, the lights fade straight back to how they were."""
         for d in (self.pixels if pixels else []) + (self.scenes if scenes else []):
             if d.ok and not d.active and (ids is None or d.id in ids):
                 self.safe(d.take_over)
+                if brief and hasattr(d, "brief"):
+                    d.brief = True
 
     def release(self, pixels=True, scenes=True):
         if scenes:
@@ -364,14 +367,17 @@ class Engine:
         while time.time() < until and not self.requests:
             time.sleep(0.1)
 
-    def try_show(self, show, key, game_id):
+    def try_show(self, show, key, game_id, reply=None):
         """The timeline editor's "Play on my lights": one celebration on the Home Assistant lights, in a team's
-        colours (`key`, or the game's), then straight back to how they were."""
+        colours (`key`, or the game's). In a game with the team look on, the lights go back to it after; else
+        (no game, or the look is off) they're taken for this one and fade straight back to how they were.
+        reply: {"back": "team" | "was", "started": Event}, filled in as it starts (the page plays along)."""
         show = shows.clean(show, keep_id=True)
         g = self.status.get("game")
         home = colors.palette(g["team"]) if game_id and g else colors.palette(key) if key else colors.DEFAULT
-        if not game_id:
-            self.take_over(pixels=False)
+        borrow = not game_id or not any(d.ok and d.active for d in self.scenes)
+        if borrow:
+            self.take_over(pixels=False, brief=True)
             for d in self.scenes:
                 self.safe(d.team, home)
             time.sleep(1.2)   # let them settle into the team colours first
@@ -382,6 +388,9 @@ class Engine:
             if d.ok and d.active:
                 self.safe(d.effect, eff, home, home, show, length)
         start = time.time()
+        if reply is not None:
+            reply["back"] = "was" if borrow else "team"
+            reply["started"].set()
         while time.time() < start + length + (show["back"] + 0.1 if show["end"] == "team" else 0.2):
             if self.requests:
                 for d in self.scenes:
@@ -389,7 +398,7 @@ class Engine:
                 break
             time.sleep(0.1)
         self.status["playing"] = None
-        if not game_id:
+        if borrow:
             self.release(pixels=False)
 
     def sound(self, league, kind, eff):
@@ -567,7 +576,7 @@ class Engine:
             while self.requests:
                 r = self.requests.popleft()
                 if isinstance(r, tuple) and r[0] == "show":   # the timeline editor's "Play on my lights"
-                    self.try_show(r[1], r[2], game_id)
+                    self.try_show(r[1], r[2], game_id, r[3] if len(r) > 3 else None)
                     continue
                 if r == "mute" and game_id:
                     self.state.update(muted=game_id)
@@ -620,7 +629,7 @@ class Engine:
                         if kind in BALL:
                             self.try_ball("us" if kind == "ball" else "them", pal, opp)
                             continue
-                        self.take_over()
+                        self.take_over(brief=True)
                         for d in self.scenes:
                             self.safe(d.team, pal)
                         self.settle(self.play(lg, kind, opp if kind.startswith("opp_") else pal, pal))
@@ -848,7 +857,7 @@ class Engine:
                         continue
                     tests.discard(item)
                     self.apply_quiet(0)
-                    self.take_over(ids=ids)   # a running theme keeps the tree (its real state is already saved)
+                    self.take_over(ids=ids, brief=True)   # a running theme keeps the tree (its real state is already saved)
                     for d in self.scenes:
                         self.safe(d.team, home)
                     self.settle(self.play(league, k, opp_pal if k.startswith("opp_") else home, home))
