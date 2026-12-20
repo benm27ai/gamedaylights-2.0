@@ -276,9 +276,21 @@ are kept in `moments_off`. Each moment's **Lights** button says which lights joi
 
 Pick a celebration for each moment, or open any of them in the timeline editor:
 drag blocks to move them, drag their edges to resize, double-click a lane to add one, preview it on
-your own lights in the page, and **Play on my lights** to try it for real. Drag a block onto another row
-to copy it there (Alt, or Option on a Mac, moves it instead): it lands where you drop it, over what's
-there, and blocks it overlaps are cut back or split. Zoom with a pinch (trackpad or touch screen), Ctrl/⌘
+your own lights in the page, and **Play on my lights** to try it for real. Select several blocks, on any
+rows, with Shift-click (Ctrl or ⌘ too) or by dragging a box round them on empty timeline; on a touch screen,
+turn on **Select** first, then tap them or draw the box. Ctrl/⌘+A selects every block. Drag any selected
+block and they all move together: left or right in time (each stays between the blocks around it), or up
+and down onto other rows, keeping their rows apart. Dragged straight up or down (within 8 px sideways),
+they keep their timing. Onto another row they **move** or **copy**, as set above the timeline (Alt, or
+Option on a Mac, does the other while you drag; `gdl.cb.drop` in the browser remembers it): they land where
+you drop them, over what's there, and blocks they overlap are cut back or split. A row that was following
+its role gets blocks of its own first. With blocks selected, the arrow keys nudge them in time (Shift: a
+whole second) or move them a row up or down, Delete removes them, and the side panel gives them all one
+effect or colour.
+
+**Duplicate** (on each card in the Library, and in the editor's settings) starts a new, unsaved celebration
+as a copy of another, yours or a built-in one, to make a different one from; from the editor it carries the
+changes you haven't saved, and the original stays as it was saved. Zoom with a pinch (trackpad or touch screen), Ctrl/⌘
 + scroll, the − and + in the timeline's corner, or the + and − keys; 0 fits the whole celebration again.
 Zoomed in, blocks snap to 0.05 s instead of 0.1 s. Built-in ones are saved as
 your own copy. The logic is `gamedaylights/shows.py`, with a copy in `web/app/shows.js` for the

@@ -101,7 +101,22 @@ export function render(root, {params, go}) {
       {start: 0, dur: 1.5, fx: 'glow', c1: 'secondary', b1: 1, ease: 0.8},
       {start: 1.5, dur: 6.5, fx: 'breathe', c1: 'secondary', c2: 'primary', b1: 1, b2: 0.5, rate: 2.4}], flash: []}}), true);
     if (mode === 'edit' && showById(id)) return openEditor(showById(id), false);
+    if (mode === 'copy' && (copySeed?.from === id || showById(id))) return openEditor(copyOf(copySeed?.from === id ? copySeed.show : showById(id)), true);
     drawList();
+  }
+
+  /**
+   * Duplicate: a new celebration, not yet saved, that starts as a copy of another (yours or a built-in one), to
+   * make a different one from. From the editor it carries the changes you haven't saved (`copySeed`).
+   */
+  let copySeed = null;
+  function copyOf(src) {
+    const c = S.clean(JSON.parse(JSON.stringify(src)));
+    return {...c, id: '', builtin: false, about: '', name: `${src.name} copy`.slice(0, 40)};
+  }
+  function duplicate(show) {
+    copySeed = {from: show.id, show: JSON.parse(JSON.stringify(show))};
+    location.hash = `#/celebrations/copy/${show.id}`;
   }
 
   // ---------------------------------------------------------------- colours to preview in
@@ -544,13 +559,15 @@ export function render(root, {params, go}) {
     const usedFor = (s) => [...new Set(data.moments.filter((m) => m.on && shownFor(m)?.id === s.id).map((m) => m.label))];
     const card = (s) => {
       const used = usedFor(s);
-      return h('a', {class: 'cb-card', href: `#/celebrations/edit/${s.id}`},
+      return h('div', {class: 'cb-card-wrap'}, h('a', {class: 'cb-card', href: `#/celebrations/edit/${s.id}`},
         thumb(s, p),
         h('div', {class: 'cb-card-body'},
           h('div', {class: 'cb-card-top'}, h('b', null, s.name),
             h('span', {class: 'cb-card-meta mono'}, s.length ? secs(s.length) : '—', s.loop ? ' · repeats' : '', s.end === 'hold' ? ' · stays' : '')),
           s.about ? h('p', {class: 'hint'}, s.about) : null,
-          used.length ? h('div', {class: 'cb-used'}, icon('check', 13, 2.2), h('span', null, used.slice(0, 3).join(', ') + (used.length > 3 ? ` +${used.length - 3}` : ''))) : null));
+          used.length ? h('div', {class: 'cb-used'}, icon('check', 13, 2.2), h('span', null, used.slice(0, 3).join(', ') + (used.length > 3 ? ` +${used.length - 3}` : ''))) : null)),
+      h('a', {class: 'btn btn-sm cb-card-dup', href: `#/celebrations/copy/${s.id}`, onClick: () => { copySeed = null; },
+        title: `Duplicate ${s.name}: a new celebration that starts as a copy of it`, 'aria-label': `Duplicate ${s.name}`}, icon('copy', 14), 'Duplicate'));
     };
     const mine = data.shows.filter((s) => !s.builtin), built = data.shows.filter((s) => s.builtin && s.id !== 'none');
     return h('div', {class: 'cb-lib'},
@@ -562,7 +579,7 @@ export function render(root, {params, go}) {
             h('span', {class: 'hint'}, 'Lay out blocks on a timeline, a row per light.')))),
       h('section', null,
         h('div', {class: 'cb-lib-head'}, h('div', {class: 'h2'}, 'Built in'),
-          h('span', {class: 'hint'}, 'Open one to see it on the timeline. Your changes are saved as your own copy.')),
+          h('span', {class: 'hint'}, 'Open one to see it on the timeline, or duplicate it to start one of your own from it.')),
         h('div', {class: 'cb-cards'}, built.map(card))));
   }
 
@@ -698,7 +715,10 @@ export function render(root, {params, go}) {
   function editor(source, isNew) {
     let show = S.clean(JSON.parse(JSON.stringify(source)));
     show.builtin = !!source.builtin;
-    let sel = null;              // {lane, i}
+    let sel = null;              // {lane, i}: the block selected, when it's one
+    let many = new Set();        // the blocks selected, when there are several (the clips themselves)
+    let picking = false;         // Select is on: a tap adds a block to the selection or takes it away
+    let dropMode = localStorage.getItem('gdl.cb.drop') === 'copy' ? 'copy' : 'move';   // a block dragged onto another row
     let dirty = isNew;
     let t = 0;                   // playhead, seconds
     let playing = null;          // {start (performance.now - t*1000), raf}
@@ -772,7 +792,27 @@ export function render(root, {params, go}) {
     function commit() { show.length = Math.max(show.length, ...ends()); touch(); drawTimeline(); drawInspector(); seek(t); }
     const ends = () => Object.values(show.lanes).flat().map((c) => c.start + c.dur);
     const clip = () => (sel ? show.lanes[sel.lane][sel.i] : null);
-    function select(s) { sel = s; confirmDelete = false; drawTimeline(); drawInspector(); }
+    function select(s) { sel = s; many = new Set(); confirmDelete = false; drawTimeline(); drawInspector(); }
+    const laneOfClip = (c) => Object.keys(show.lanes).find((k) => show.lanes[k].includes(c));
+    /** What's selected: [{lane, i, c}], none, one or several. */
+    function picks() {
+      if (!many.size) { const c = clip(); return c ? [{lane: sel.lane, i: sel.i, c}] : []; }
+      const out = [];
+      for (const [lane, list] of Object.entries(show.lanes)) list.forEach((c, i) => { if (many.has(c)) out.push({lane, i, c}); });
+      return out;
+    }
+    const isPicked = (lane, i) => (many.size ? many.has(show.lanes[lane]?.[i]) : !!sel && sel.lane === lane && sel.i === i);
+    /** Select these blocks (the clips): none, one (the inspector shows it) or several. Doesn't redraw. */
+    function setPicks(list) {
+      list = [...new Set(list)].filter(Boolean);
+      confirmDelete = false;
+      many = new Set(list.length > 1 ? list : []);
+      const lane = list.length === 1 ? laneOfClip(list[0]) : null;
+      sel = lane ? {lane, i: show.lanes[lane].indexOf(list[0])} : null;
+    }
+    function paintPicks() {
+      for (const n of tl.querySelectorAll('.cb-lane > .cb-clip:not(.cb-drop)')) n.classList.toggle('sel', isPicked(n.parentElement.dataset.lane, +n.dataset.i));
+    }
     function sortLane(lane) {
       const c = clip();
       show.lanes[lane].sort((a, b) => a.start - b.start);
@@ -874,12 +914,19 @@ export function render(root, {params, go}) {
     }
 
     // -- timeline
-    const toolsBar = () => mount(tools,
+    const toolsBar = () => (toolsBarState(), mount(tools,
       h('div', {class: 'cb-add'}, h('span', {class: 'eyebrow'}, 'Add'),
         S.FX.map((f) => h('button', {class: 'btn btn-ghost btn-sm', title: f.hint, onClick: () => addClip(sel?.lane || active || 'team', t, f.id)},
           h('span', {class: ['cb-fxdot', 'fx-' + f.id]}), f.name))),
-      h('span', {class: 'spacer'}),
-      h('button', {class: 'btn btn-ghost btn-sm btn-icon', title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo', disabled: !undo.length, onClick: () => doUndo()}, icon('undo', 16)));
+      h('div', {class: 'cb-tools-r'},
+        h('button', {type: 'button', class: 'btn btn-ghost btn-sm cb-pick-btn', 'aria-pressed': String(picking),
+          title: 'Select several blocks: tap them, or drag a box round them, across rows. With a mouse: Shift-click, or drag a box, any time.',
+          onClick: () => { picking = !picking; toolsBar(); }}, icon('pick', 15), 'Select'),
+        h('div', {class: 'cb-dropmode', title: `What dragging blocks onto another row does. Hold ${ALT} as you let go for the other one.`},
+          h('span', {class: 'eyebrow'}, 'Onto a row'),
+          seg([['move', 'Move'], ['copy', 'Copy']], dropMode, (v) => { dropMode = v; localStorage.setItem('gdl.cb.drop', v); }, 'seg-sm')),
+        h('button', {class: 'btn btn-ghost btn-sm btn-icon', title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo', disabled: !undo.length, onClick: () => doUndo()}, icon('undo', 16)))));
+    function toolsBarState() { tl.classList.toggle('picking', picking); }
     /** Zoom, in the corner above the row names. */
     const zoomCtl = () => h('div', {class: 'cb-zoom', role: 'group', 'aria-label': 'Zoom'},
         h('button', {class: 'btn btn-ghost btn-sm btn-icon', title: 'Zoom out (−)', 'aria-label': 'Zoom out', disabled: zoom <= 1.001,
@@ -935,6 +982,7 @@ export function render(root, {params, go}) {
       snapshot();
       show.lanes[key] = (show.lanes[from] || []).map((c) => ({...c}));
       sel = null;
+      many = new Set();
       active = key;
       commit();
     }
@@ -943,12 +991,14 @@ export function render(root, {params, go}) {
       snapshot();
       show.lanes[key] = [];
       if (sel?.lane === key) sel = null;
+      many = new Set();
       commit();
     }
     function followLane(key) {
       snapshot();
       delete show.lanes[key];
       if (sel?.lane === key) sel = null;
+      many = new Set();
       if (active === key) active = null;
       commit();
     }
@@ -1042,7 +1092,7 @@ export function render(root, {params, go}) {
               : `Give ${nameOf(id)} blocks of its own, starting from a copy of what it plays now`,
             'aria-label': row.kind === 'role' ? label : `Own blocks for ${nameOf(id)}`,
             onClick: () => ownLane(id, row.from)}, icon('plus', 14, 2), h('span', {class: 'cb-own-text'}, label)));
-          lane.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) return; if (sel) select(null); seek(clamp(timeAt(e, lane), 0, show.length)); });
+          lane.addEventListener('pointerdown', (e) => onEmptyDown(e, id, lane, false));
           lane.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) ownLane(id, row.from); });
           return;
         }
@@ -1060,7 +1110,7 @@ export function render(root, {params, go}) {
     }
 
     function clipEl(lane, i, c) {
-      const on = sel && sel.lane === lane && sel.i === i;
+      const on = isPicked(lane, i);
       const el = h('div', {class: ['cb-clip', on && 'sel'], dataset: {i}, style: {left: x(c.start) + 'px', width: Math.max(6, x(c.dur)) + 'px'},
         role: 'button', 'aria-label': `${fxName(c.fx)}, ${secs(c.start)} to ${secs(c.start + c.dur)}`},
       clipFill(c, pal(), 0, fillAt(lane)),
@@ -1124,43 +1174,80 @@ export function render(root, {params, go}) {
       return out.sort((p, q) => p.start - q.start);
     }
 
+    const rowIdx = (key) => rowsNow.findIndex((w) => w.key === key);
     /**
-     * A block dropped on another row: a copy goes there (or, moving, the block itself), over whatever is there
-     * in that stretch. A row that was following its role gets blocks of its own first (a copy of what it played).
+     * How far these blocks can move in time together, [earliest, latest] in seconds: each stays between the
+     * blocks around it on its row that aren't moving with it, and inside 0 to `end`.
      */
-    function dropOn(row, start, src, fromLane, i, moving) {
-      if (moving) show.lanes[fromLane].splice(i, 1);
-      if (!Object.hasOwn(show.lanes, row.key)) show.lanes[row.key] = (show.lanes[row.from] || []).map((k) => ({...k}));
-      const nc = S.cleanClip({...src, start});
-      show.lanes[row.key] = overwrite(show.lanes[row.key], nc);
-      sel = {lane: row.key, i: show.lanes[row.key].indexOf(nc)};
-      active = row.key;
-      commit();
+    function limits(list, end) {
+      const moving = new Set(list.map((p) => p.c));
+      let lo = -Infinity, hi = Infinity;
+      for (const p of list) {
+        const a = p.c.start, b = a + p.c.dur, others = show.lanes[p.lane].filter((o) => !moving.has(o));
+        lo = Math.max(lo, Math.max(0, ...others.filter((o) => o.start + o.dur <= a + 1e-6).map((o) => o.start + o.dur)) - a);
+        hi = Math.min(hi, Math.min(end, ...others.filter((o) => o.start >= b - 1e-6).map((o) => o.start)) - b);
+      }
+      return hi < lo ? [0, 0] : [lo, hi];
     }
 
+    /**
+     * Blocks dropped onto other rows: each goes `off` rows down (up, if negative) and `ds` seconds later, over
+     * whatever is there in that stretch. Moving takes them off the rows they were on; copying leaves them there.
+     * A row that was following its role gets blocks of its own first (a copy of what it played). The blocks
+     * that land stay selected, so they can go on moving.
+     */
+    function dropGroup(list, origs, off, ds, moving) {
+      const to = list.map((p, k) => ({row: rowsNow[rowIdx(p.lane) + off], c: S.cleanClip({...origs[k], start: r2(origs[k].start + ds)})}));
+      if (moving) for (const p of list) { const L = show.lanes[p.lane], j = L.indexOf(p.c); if (j >= 0) L.splice(j, 1); }
+      for (const {row, c} of to) {
+        if (!Object.hasOwn(show.lanes, row.key)) show.lanes[row.key] = (show.lanes[row.from] || []).map((k) => ({...k}));
+        show.lanes[row.key] = overwrite(show.lanes[row.key], c);
+      }
+      setPicks(to.map((w) => w.c));
+      active = to[0].row.key;
+      commit();
+    }
+    const moves = (ev) => (dropMode === 'move') !== !!ev.altKey;   // (Alt / Option: the other one)
+    const sameSet = (a, b) => a.length === b.length && a.every((v) => b.includes(v));
+
+    /**
+     * Pressing a block. Shift, Ctrl or ⌘ (or Select, on a touch screen) adds it to the selection (a click on
+     * one already selected takes it away); otherwise it's selected, unless it's one of several already, which
+     * all stay selected to be dragged together (a click without dragging then selects just it). Dragging moves the selection in time, or up and
+     * down onto other rows; dragging an edge changes that one block's start or length.
+     */
     function onLaneDown(e, lane, laneEl0) {
       const el = e.target.closest('.cb-clip');
-      if (!el) {
-        active = lane;
-        if (sel) select(null);
-        else {
-          tl.querySelectorAll('.active').forEach((n) => n.classList.remove('active'));
-          laneEl0.classList.add('active'); laneEl0.previousElementSibling?.classList.add('active');
-        }
-        seek(clamp(timeAt(e, laneEl0), 0, show.length));
-        return;
-      }
+      if (!el) return onEmptyDown(e, lane, laneEl0, true);
       if (e.button > 0) return;
       e.preventDefault();
+      tl.focus({preventScroll: true});   // (so Delete and the arrow keys reach it, not the last button pressed)
       const i = +el.dataset.i;
       const list = show.lanes[lane];
       const c = list[i], orig = {...c};
       const mode = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'move';
+      const before = picks().map((p) => p.c);
+      let narrow = false;   // pressed one of several: just it, if this turns out to be a click
+      let unpick = false;   // pressed a selected block with Shift (or Select on): out it goes, if it's a click
+      if (mode === 'move' && (e.shiftKey || e.metaKey || e.ctrlKey || picking)) {
+        if (isPicked(lane, i)) unpick = true;
+        else setPicks([...before, c]);
+      } else if (mode !== 'move' || !isPicked(lane, i)) setPicks([c]);
+      else narrow = many.size > 0;
+      if (!sameSet(before, picks().map((p) => p.c))) { paintPicks(); drawInspector(); }
+
+      const group = mode === 'move' ? picks().filter((p) => rowIdx(p.lane) >= 0) : [{lane, i, c}];
+      const one = group.length === 1;
+      const origs = group.map((p) => ({...p.c}));
+      const els = group.map((p) => laneEl(p.lane)?.querySelector(`.cb-clip[data-i="${p.i}"]`));
+      const idx = group.map((p) => rowIdx(p.lane)), at0 = rowIdx(lane);
+      const offMin = -Math.min(...idx), offMax = rowsNow.length - 1 - Math.max(...idx);
+      const [dmin, dmax] = limits(group, view);
+      const tMin = -Math.min(...origs.map((o) => o.start)), tMax = S.MAX_LENGTH - Math.max(...origs.map((o) => o.start + o.dur));
       const lo = i > 0 ? list[i - 1].start + list[i - 1].dur : 0;
       const hi = i + 1 < list.length ? list[i + 1].start : view;
       const x0 = e.clientX, y0 = e.clientY, sx0 = tl.scrollLeft;
-      let moved = false, last = e, over = null, auto = 0;   // over: {row, lane el, drop el, start, moving} on another row
-      if (!(sel && sel.lane === lane && sel.i === i)) { sel = {lane, i}; drawInspector(); tl.querySelectorAll('.cb-clip.sel').forEach((n) => n.classList.remove('sel')); el.classList.add('sel'); }
+      let moved = false, last = e, over = null, auto = 0;   // over: {off, ds, moving, drops, lanes} while on other rows
       laneEl0.setPointerCapture(e.pointerId);
       const tip = h('div', {class: 'cb-drag-tip', hidden: true});
       document.body.appendChild(tip);
@@ -1169,59 +1256,85 @@ export function render(root, {params, go}) {
         tip.hidden = false;
         tip.style.transform = `translate(${Math.round(ev.clientX + 14)}px, ${Math.round(ev.clientY + 18)}px)`;
       };
-      const place = () => {
-        el.style.left = x(c.start) + 'px';
-        el.style.width = Math.max(6, x(c.dur)) + 'px';
-        el.querySelector('.cb-clip-label span').textContent = secs(c.dur);
-      };
+      const place = () => group.forEach((p, k) => {
+        const n = els[k];
+        if (!n) return;
+        n.style.left = x(p.c.start) + 'px';
+        n.style.width = Math.max(6, x(p.c.dur)) + 'px';
+        const s = n.querySelector('.cb-clip-label span');
+        if (s) s.textContent = secs(p.c.dur);
+      });
+      const who = (row) => (row.kind === 'role' ? row.role.name : nameOf(row.key));
       function unhover() {
         if (!over) return;
-        over.drop.remove();
-        over.lane.classList.remove('drop-on');
-        over.lane.querySelectorAll('.covered').forEach((n) => n.classList.remove('covered'));
-        el.classList.remove('leaving');
+        over.drops.forEach((n) => n.remove());
+        over.lanes.forEach((n) => { n?.classList.remove('drop-on'); n?.querySelectorAll('.covered').forEach((m) => m.classList.remove('covered')); });
+        els.forEach((n) => n?.classList.remove('leaving'));
         over = null;
       }
-      function hover(row, start, ev) {
-        const moving = !!ev.altKey;
-        Object.assign(c, orig); place();
-        el.classList.toggle('leaving', moving);
-        if (over?.row !== row) {
+      function hover(off, ds, ev) {
+        const moving = moves(ev);
+        group.forEach((p, k) => Object.assign(p.c, origs[k]));
+        place();
+        els.forEach((n) => n?.classList.toggle('leaving', moving));
+        if (over?.off !== off) {
           unhover();
-          const ln = laneEl(row.key);
-          if (!ln) return;
-          over = {row, lane: ln, drop: h('div', {class: 'cb-clip cb-drop'}, clipFill(orig, pal(), 0, fillAt(row.key)),
-            h('span', {class: 'cb-clip-label'}, h('b', {hidden: x(orig.dur) < 44}, fxName(orig.fx))))};
-          ln.appendChild(over.drop);
-          ln.classList.add('drop-on');
+          over = {off, drops: [], lanes: []};
+          group.forEach((p, k) => {
+            const row = rowsNow[idx[k] + off], ln = laneEl(row.key);
+            const drop = h('div', {class: 'cb-clip cb-drop'}, clipFill(origs[k], pal(), 0, fillAt(row.key)),
+              h('span', {class: 'cb-clip-label'}, h('b', {hidden: x(origs[k].dur) < 44}, fxName(origs[k].fx))));
+            ln?.appendChild(drop);
+            ln?.classList.add('drop-on');
+            over.drops.push(drop);
+            over.lanes.push(ln);
+          });
         }
-        Object.assign(over, {start, moving});
-        over.drop.style.left = x(start) + 'px';
-        over.drop.style.width = Math.max(6, x(orig.dur)) + 'px';
-        // what it lands on: the row's own blocks, or (following its role) the ones it plays now
-        const shown = row.own ? show.lanes[row.key] : show.lanes[row.lane] || [];
-        const hit = new Set(under(shown, start, start + orig.dur));
-        over.lane.querySelectorAll(row.own ? '.cb-clip:not(.cb-drop)' : '.cb-ghost').forEach((n, k) => n.classList.toggle('covered', hit.has(row.own ? +n.dataset.i : k)));
-        const who = row.kind === 'role' ? row.role.name : nameOf(row.key);
-        showTip(ev, `${moving ? 'Move' : 'Copy'} to ${who}`,
-          `${secs(start)} – ${secs(start + orig.dur)}${hit.size ? ', over what’s there' : ''}${ev.pointerType === 'touch' ? '' : moving ? ` · let go of ${ALT} to copy` : ` · hold ${ALT} to move`}`);
+        Object.assign(over, {ds, moving});
+        const mine = new Set(group.map((p) => p.c));
+        let covers = 0;
+        group.forEach((p, k) => {
+          const row = rowsNow[idx[k] + off], ln = over.lanes[k], a = r2(origs[k].start + ds);
+          over.drops[k].style.left = x(a) + 'px';
+          over.drops[k].style.width = Math.max(6, x(origs[k].dur)) + 'px';
+          if (!ln) return;
+          // what it lands on: the row's own blocks, or (following its role) the ones it plays now
+          const shown = row.own ? show.lanes[row.key] : show.lanes[row.lane] || [];
+          const hit = new Set(under(shown, a, a + origs[k].dur).filter((j) => !(moving && mine.has(shown[j]))));
+          covers += hit.size;
+          ln.querySelectorAll(row.own ? '.cb-clip:not(.cb-drop)' : '.cb-ghost').forEach((n, j) => n.classList.toggle('covered', hit.has(row.own ? +n.dataset.i : j)));
+        });
+        const verb = moving ? 'Move' : 'Copy';
+        const when = one ? `${secs(r2(origs[0].start + ds))} – ${secs(r2(origs[0].start + origs[0].dur + ds))}`
+          : ds ? `${ds > 0 ? 'later' : 'earlier'} by ${secs(Math.abs(ds))}` : 'at the same time';
+        showTip(ev, one ? `${verb} to ${who(rowsNow[idx[0] + off])}` : `${verb} ${group.length} blocks ${plural(Math.abs(off), 'row')} ${off > 0 ? 'down' : 'up'}`,
+          `${when}${covers ? ', over what’s there' : ''}${ev.pointerType === 'touch' ? '' : ` · ${ALT} to ${moving ? 'copy' : 'move'} instead`}`);
       }
       const move = (ev) => {
         last = ev;
         if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
-        if (!moved) { snapshot(); moved = true; el.classList.add('dragging'); auto = requestAnimationFrame(edge); }
-        const d = snap((ev.clientX - x0 + tl.scrollLeft - sx0) / pps);
-        const row = mode === 'move' ? rowAt(ev.clientY) : null;
-        if (row && row.key !== lane) { hover(row, snap(clamp(orig.start + d, 0, S.MAX_LENGTH - orig.dur)), ev); return; }
-        unhover();
-        if (mode === 'move') c.start = snap(clamp(orig.start + d, lo, Math.max(lo, hi - orig.dur)));
-        else if (mode === 'l') {
+        if (!moved) { snapshot(); moved = true; els.forEach((n) => n?.classList.add('dragging')); auto = requestAnimationFrame(edge); }
+        const dx = ev.clientX - x0;
+        const d = ((mode === 'move' && Math.abs(dx) < 8 ? 0 : dx) + tl.scrollLeft - sx0) / pps;   // (straight up or down keeps the time)
+        if (mode === 'move') {
+          const row = rowAt(ev.clientY);
+          const off = row ? clamp(rowIdx(row.key) - at0, offMin, offMax) : 0;
+          if (off) { hover(off, clamp(snap(d), tMin, tMax), ev); return; }
+          unhover();
+          if (one) c.start = snap(clamp(orig.start + d, lo, Math.max(lo, hi - orig.dur)));
+          else { const ds = clamp(snap(d), dmin, dmax); group.forEach((p, k) => { p.c.start = r2(origs[k].start + ds); }); }
+          place();
+          const ds = r2(c.start - orig.start);
+          if (one) showTip(ev, `${secs(c.start)} – ${secs(c.start + c.dur)}`, rowsNow.length > 1 ? `Drag up or down onto another row to ${dropMode === 'move' ? 'move' : 'copy'} it` : '');
+          else showTip(ev, `${group.length} blocks`, ds ? `${ds > 0 ? 'Later' : 'Earlier'} by ${secs(Math.abs(ds))}` : 'Left or right in time, up or down onto other rows');
+          return;
+        }
+        if (mode === 'l') {
           const s = snap(clamp(orig.start + d, lo, orig.start + orig.dur - S.GAP));
           c.dur = r2(orig.start + orig.dur - s); c.start = s;
         } else c.dur = snap(clamp(orig.dur + d, S.GAP, hi - orig.start));
         place();
-        showTip(ev, mode === 'move' ? `${secs(c.start)} – ${secs(c.start + c.dur)}` : secs(c.dur),
-          mode === 'move' && rowsNow.length > 1 ? 'Drag onto another row to copy it there' : mode === 'move' ? '' : `${secs(c.start)} – ${secs(c.start + c.dur)}`);
+        showTip(ev, secs(c.dur), `${secs(c.start)} – ${secs(c.start + c.dur)}`);
       };
       // near the edge of a zoomed-in timeline: scroll along
       function edge() {
@@ -1242,7 +1355,7 @@ export function render(root, {params, go}) {
         document.removeEventListener('keyup', key);
         cancelAnimationFrame(auto);
         tip.remove();
-        el.classList.remove('dragging');
+        els.forEach((n) => n?.classList.remove('dragging'));
         drag = null;
       };
       function up(ev) {
@@ -1250,16 +1363,17 @@ export function render(root, {params, go}) {
         if (over) {
           const o = over;
           unhover();
-          dropOn(o.row, o.start, orig, lane, i, ev.altKey ?? o.moving);
+          dropGroup(group, origs, o.off, o.ds, moves(ev));
           return;
         }
-        if (moved) commit();
-        else seek(t);
+        if (moved) { commit(); return; }
+        if (unpick || narrow) { setPicks(unpick ? picks().map((p) => p.c).filter((v) => v !== c) : [c]); paintPicks(); drawInspector(); }
+        seek(t);
       }
       function cancel() {   // (no redraw: a second finger starting a pinch is still on these elements)
         done();
         unhover();
-        Object.assign(c, orig);
+        group.forEach((p, k) => Object.assign(p.c, origs[k]));
         place();
         if (moved) undo.pop();
       }
@@ -1268,6 +1382,55 @@ export function render(root, {params, go}) {
       laneEl0.addEventListener('pointercancel', cancel);
       document.addEventListener('keyup', key);
       drag = {cancel, key};
+    }
+
+    /**
+     * Pressing empty timeline. A click puts the playhead there (on a row with blocks of its own, it's also the
+     * row Add puts blocks on). Dragging draws a box: the blocks it touches are selected, across rows (with
+     * Shift, Ctrl or ⌘, added to what's selected). On a touch screen dragging scrolls, unless Select is on.
+     */
+    function onEmptyDown(e, lane, laneEl0, own) {
+      if (e.target.closest('button') || e.button > 0) return;
+      const click = () => {
+        if (own) active = lane;
+        if (sel || many.size) select(null);
+        else if (own) {
+          tl.querySelectorAll('.active').forEach((n) => n.classList.remove('active'));
+          laneEl0.classList.add('active'); laneEl0.previousElementSibling?.classList.add('active');
+        }
+        seek(clamp(timeAt(e, laneEl0), 0, show.length));
+      };
+      if (e.pointerType === 'touch' && !picking) { click(); return; }
+      e.preventDefault();
+      tl.focus({preventScroll: true});
+      const x0 = e.clientX, y0 = e.clientY;
+      const base = e.shiftKey || e.metaKey || e.ctrlKey || picking ? picks().map((p) => p.c) : [];
+      let box = null;
+      laneEl0.setPointerCapture(e.pointerId);
+      const move = (ev) => {
+        if (!box && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+        if (!box) document.body.appendChild(box = h('div', {class: 'cb-marquee'}));
+        const l = Math.min(x0, ev.clientX), r = Math.max(x0, ev.clientX), top = Math.min(y0, ev.clientY), bot = Math.max(y0, ev.clientY);
+        Object.assign(box.style, {left: l + 'px', top: top + 'px', width: r - l + 'px', height: bot - top + 'px'});
+        const hits = [];
+        for (const n of tl.querySelectorAll('.cb-lane > .cb-clip:not(.cb-drop)')) {
+          const q = n.getBoundingClientRect();
+          if (q.right > l && q.left < r && q.bottom > top && q.top < bot) hits.push(show.lanes[n.parentElement.dataset.lane]?.[+n.dataset.i]);
+        }
+        setPicks([...base, ...hits]);
+        paintPicks();
+      };
+      const end = (ev) => {
+        laneEl0.removeEventListener('pointermove', move);
+        laneEl0.removeEventListener('pointerup', end);
+        laneEl0.removeEventListener('pointercancel', end);
+        if (!box) { if (ev.type === 'pointerup') click(); return; }
+        box.remove();
+        drawInspector();
+      };
+      laneEl0.addEventListener('pointermove', move);
+      laneEl0.addEventListener('pointerup', end);
+      laneEl0.addEventListener('pointercancel', end);
     }
 
     function addClip(lane, at, fx) {
@@ -1286,6 +1449,7 @@ export function render(root, {params, go}) {
       const c = S.cleanClip({...base, fx, start: at, dur: Math.min(fx === 'dark' ? 1 : fx === 'glow' ? 2 : 4, room)});
       list.push(c);
       active = lane;
+      many = new Set();
       sel = {lane, i: 0};
       sortLane(lane);
       sel.i = list.indexOf(c);
@@ -1293,10 +1457,12 @@ export function render(root, {params, go}) {
     }
 
     function removeClip() {
-      if (!sel) return;
+      const list = picks();
+      if (!list.length) return;
       snapshot();
-      show.lanes[sel.lane].splice(sel.i, 1);
+      for (const p of list) show.lanes[p.lane].splice(show.lanes[p.lane].indexOf(p.c), 1);
       sel = null;
+      many = new Set();
       commit();
     }
 
@@ -1313,6 +1479,7 @@ export function render(root, {params, go}) {
       if (!undo.length) return;
       show = JSON.parse(undo.pop());
       sel = null;
+      many = new Set();
       name.value = show.name;
       commit();
     }
@@ -1347,6 +1514,8 @@ export function render(root, {params, go}) {
     }
 
     function drawInspector() {
+      const several = picks();
+      if (several.length > 1) return drawGroup(several);
       const c = clip();
       if (!c) return drawShowSettings();
       const f = FIELDS[c.fx];
@@ -1391,6 +1560,40 @@ export function render(root, {params, go}) {
                 c.dur = clamp(v, S.GAP, (next ? next.start : S.MAX_LENGTH) - c.start); })))));
     }
 
+    /** Several blocks selected: what they are, and an effect and colour to give them all. */
+    function drawGroup(list) {
+      const rows = [...new Set(list.map((p) => p.lane))].map((k) => roleById(k)?.name || nameOf(k));
+      const a = Math.min(...list.map((p) => p.c.start)), b = Math.max(...list.map((p) => p.c.start + p.c.dur));
+      const fxs = new Set(list.map((p) => p.c.fx));
+      const coloured = list.filter((p) => FIELDS[p.c.fx].c1);
+      const c1s = new Set(coloured.map((p) => p.c.c1));
+      const fills = () => coloured.forEach((p) => tl.querySelector(`.cb-lane[data-lane="${p.lane}"] .cb-clip[data-i="${p.i}"] .cb-fill`)
+        ?.replaceWith(clipFill(p.c, pal(), 0, fillAt(p.lane))));
+      mount(insp,
+        h('div', {class: 'cb-insp-head'},
+          h('div', null, h('div', {class: 'eyebrow'}, rows.length === 1 ? rows[0] : `On ${plural(rows.length, 'row')}`), h('div', {class: 'h2'}, `${list.length} blocks`)),
+          h('button', {class: 'btn btn-ghost btn-icon btn-sm btn-danger', title: 'Delete them (Del)', 'aria-label': 'Delete these blocks', onClick: removeClip}, icon('trash', 16)),
+          h('button', {class: 'btn btn-ghost btn-icon btn-sm', title: 'Done', 'aria-label': 'Close', onClick: () => select(null)}, icon('x', 16))),
+        h('div', {class: 'cb-insp-body'},
+          h('div', {class: 'cb-group-sum'},
+            h('div', null, h('span', {class: 'hint'}, 'From'), h('b', {class: 'num'}, `${secs(a)} – ${secs(b)}`)),
+            rows.length > 1 ? h('div', null, h('span', {class: 'hint'}, 'Rows'), h('b', null, rows.join(', '))) : null),
+          h('p', {class: 'hint'}, `Drag any of them to move them all: left or right in time, up or down onto other rows (${dropMode === 'move' ? 'moved' : 'copied'}: change it above the timeline). Arrow keys nudge them, and Delete removes them.`),
+          h('div', {class: 'cb-field'}, h('label', null, 'Effect, for all of them'),
+            h('div', {class: 'cb-fxgrid', role: 'radiogroup', 'aria-label': 'Effect'}, S.FX.map((x) => h('button', {type: 'button', role: 'radio',
+              'aria-checked': String(fxs.size === 1 && fxs.has(x.id)), title: x.hint, onClick: () => {
+                if (fxs.size === 1 && fxs.has(x.id)) return;
+                snapshot();
+                for (const p of list) Object.assign(p.c, S.cleanClip({...p.c, fx: x.id, rate: Math.max(p.c.rate, S.MIN_RATE[x.id] || 0)}));
+                commit();
+              }}, h('span', {class: ['cb-fxdot', 'fx-' + x.id]}), x.name)))),
+          coloured.length ? colourField(coloured.length === list.length ? 'Colour, for all of them' : `Colour, for ${coloured.length === 1 ? 'the one' : `the ${coloured.length}`} with a colour`,
+            c1s.size === 1 ? [...c1s][0] : null, (v, done = true) => {
+              for (const p of coloured) p.c.c1 = v;
+              if (done) commit(); else { touch(); fills(); seek(t); }
+            }) : null));
+    }
+
     function numBox(label, value, onSet) {
       return h('label', {class: 'cb-num'}, h('span', null, label),
         h('input', {class: 'input mono', type: 'number', min: 0, max: S.MAX_LENGTH, step: 0.1, value: Math.round(value * 10) / 10,
@@ -1403,7 +1606,7 @@ export function render(root, {params, go}) {
       mount(insp,
         h('div', {class: 'cb-insp-head'}, h('div', null, h('div', {class: 'eyebrow'}, 'This celebration'), h('div', {class: 'h2'}, 'Settings'))),
         h('div', {class: 'cb-insp-body'},
-          h('p', {class: 'hint'}, `Select a block on the timeline to change it. Double-click a lane, or use Add, to put a new one at the playhead. Drag a block onto another row to copy it there (hold ${ALT} to move it). Pinch, or Ctrl/⌘ + scroll, to zoom.`),
+          h('p', {class: 'hint'}, `Select a block on the timeline to change it. Double-click a lane, or use Add, to put a new one at the playhead. Select several with Shift-click or by dragging a box round them (on a touch screen, turn on Select), then drag them together, in time or up and down onto other rows. Pinch, or Ctrl/⌘ + scroll, to zoom.`),
           h('div', {class: 'cb-field'}, h('label', null, 'How long'), h('div', {class: 'cb-nums'},
             numBox('Lasts', show.length, (v) => { show.length = clamp(v, Math.max(1, ...ends()), S.MAX_LENGTH); }))),
           h('div', {class: 'cb-field'}, h('label', null, 'When it ends'),
@@ -1430,6 +1633,10 @@ export function render(root, {params, go}) {
                 }}, on ? icon('check', 13, 2.4) : null, m.label);
             })))) : h('p', {class: 'hint'}, 'Save it first, then choose the moments it plays for.'),
             plays.length && show.builtin ? h('p', {class: 'hint'}, 'Changes to a built-in celebration are saved as your own copy.') : null),
+          !isNew ? h('div', {class: 'cb-field'}, h('label', null, 'Start another from this one'),
+            h('div', null, h('button', {class: 'btn btn-sm', onClick: () => duplicate(show)}, icon('copy', 15), 'Duplicate')),
+            h('span', {class: 'hint'}, dirty ? 'A new celebration, with the changes you haven’t saved. This one stays as it was last saved.'
+              : 'A new celebration that starts as a copy of this one: change it and save it under its own name.')) : null,
           !show.builtin && !isNew ? h('div', {class: 'cb-field cb-danger'},
             h('button', {class: ['btn', 'btn-sm', confirmDelete ? 'btn-danger' : 'btn-ghost btn-danger'], onClick: async () => {
               if (!confirmDelete) { confirmDelete = true; drawShowSettings(); return; }
@@ -1473,11 +1680,30 @@ export function render(root, {params, go}) {
         zoomTo(e.key === '0' ? 1 : e.key === '-' ? zoom / 1.6 : zoom * 1.6);
         return;
       }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); removeClip(); }
+      const any = !!sel || many.size > 0;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && any) { e.preventDefault(); removeClip(); }
       else if (e.key === ' ') { e.preventDefault(); playing ? stop() : play(); }
       else if (e.key === 'z' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); doUndo(); }
-      else if (e.key === 'Escape' && sel) select(null);
-      else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && sel) {
+      else if (e.key === 'a' && (e.metaKey || e.ctrlKey)) {   // every block you can see
+        e.preventDefault();
+        setPicks(rowsNow.filter((r) => r.own).flatMap((r) => show.lanes[r.key]));
+        paintPicks(); drawInspector();
+      } else if (e.key === 'Escape' && any) select(null);
+      else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && any) {   // a row up or down
+        e.preventDefault();
+        const list = picks().filter((p) => rowIdx(p.lane) >= 0), off = e.key === 'ArrowUp' ? -1 : 1;
+        if (!list.length || list.some((p) => !rowsNow[rowIdx(p.lane) + off])) return;
+        snapshot();
+        dropGroup(list, list.map((p) => ({...p.c})), off, 0, dropMode === 'move');
+      } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && many.size) {
+        e.preventDefault();
+        const list = picks(), [lo, hi] = limits(list, S.MAX_LENGTH);
+        const ds = clamp((e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : step()), lo, hi);
+        if (!ds) return;
+        snapshot();
+        for (const p of list) p.c.start = r2(p.c.start + ds);
+        commit();
+      } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && sel) {
         e.preventDefault();
         const c = clip(), list = show.lanes[sel.lane];
         const prev = list[sel.i - 1], next = list[sel.i + 1];

@@ -56,6 +56,19 @@ Versions before 2.0 are the original project's.
     in team colours. Quiet rooms are hatched on the light map.
   - The Game page says when a rule is holding the lights back, and when it last did. The test buttons
     always play.
+- **Select several blocks and move them together; duplicate a celebration** (2.0.0b12):
+  - **Select several blocks on the timeline, across rows:** Shift-click them (Ctrl or ⌘ too), or drag a box
+    round them on empty timeline. On a phone or tablet, turn on **Select** above the timeline, then tap
+    them or draw the box with your finger. Ctrl/⌘+A selects them all.
+  - **Drag any of them and they all move:** left or right in time, or up and down onto other rows, keeping
+    their places relative to each other. Dragged straight up or down, they keep their timing.
+  - **Move or copy onto another row:** a new switch above the timeline sets which one dragging does; Alt
+    (Option on a Mac) does the other while you drag. Dragging onto another row now **moves** blocks by
+    default; before, it copied them (and there was no way to move them on a phone).
+  - With several selected, the side panel shows where they are and gives them all one effect or colour; the
+    arrow keys nudge them, or move them a row up or down; Delete removes them.
+  - **Duplicate a celebration** to start a new one from it: on each card in the Library, and in the editor's
+    settings (with any changes you haven't saved; the original stays as it was).
 - **Celebrations are set sport by sport, all in one place** (2.0.0b11):
   - **The Teams page no longer has celebration settings.** It's who you follow, in what order, how you
     watch each team and which lights its games use. "On game day", "Win celebration" and the Every game

@@ -29,8 +29,10 @@ Celebrations timeline. Each light has a row there too, so one lamp can do someth
 colour can be **Current** (each light as it was when the celebration began), and each celebration sets
 how long the lights take to fade back at the end. **Between blocks: Off** makes a light go dark wherever
 its row has no block, so light can hop from lamp to lamp; a row with no blocks at all leaves its light
-alone. Drag a block onto another row to copy it (Alt or Option moves it), and pinch, or Ctrl/⌘ + scroll,
-to zoom the timeline.
+alone. Select several blocks with Shift-click or by dragging a box round them (on a phone, turn on
+**Select**), across rows, and drag them together: in time, or up and down onto other rows (moved or copied,
+as you choose above the timeline). Pinch, or Ctrl/⌘ + scroll, to zoom the timeline. **Duplicate**, on any
+celebration in the Library or in the editor, starts a new one as a copy of it.
 
 **Who has the ball** (football) shows your colours while your team has the ball and the other team's while
 they do: tick the lights that show it in the row at the top of the Celebrations page's Football tab.

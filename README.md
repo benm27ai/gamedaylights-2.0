@@ -41,7 +41,8 @@ stay in team colours. Between games, pick an ambient theme, or let the lights da
   kickoff, win ...) on a tab for each sport, with your team's scores and theirs set apart, the lights each one uses, and a
   switch to turn off the ones you don't want; or open one in the
   timeline editor: drag blocks (glow, breathe, dance, chase, sparkle, fade, flash, dark) on a row for each
-  light role and each light, copy them from row to row, pinch to zoom in to a twentieth of a second, turn
+  light role and each light, select several across rows and drag them together, in time or up and down
+  onto other rows, duplicate a celebration to start a new one from it, pinch to zoom in to a twentieth of a second, turn
   lights off between blocks so light hops from lamp to lamp, start a block from each light's current
   colour, set how slowly they fade back at the end, preview it on your own lights in the page, then play
   it for real.
