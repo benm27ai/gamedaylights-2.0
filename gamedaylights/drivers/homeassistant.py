@@ -111,9 +111,10 @@ def snapshot(st):
             "attr": attr, "value": a.get(attr) if attr else None, "effect": a.get("effect")}
 
 
-def restore_calls(entity, s, transition=1):
+def restore_calls(entity, s, transition=1, fade_off=False):
     """[(service, body)] that put a light back as saved, fading over `transition` seconds. A light that was
-    off gets its old colour back first (so it comes on as it used to, next time), then goes off."""
+    off gets its old colour back first (so it comes on as it used to, next time), then goes off: at once, or
+    (fade_off) fading out over the same time."""
     body = {"entity_id": entity, "transition": transition}
     if s.get("bri"):
         body["brightness"] = s["bri"]
@@ -123,7 +124,7 @@ def restore_calls(entity, s, transition=1):
     if s["on"] or len(body) > 2:
         calls.append(("turn_on", body))
     if not s["on"]:
-        calls.append(("turn_off", {"entity_id": entity}))
+        calls.append(("turn_off", {"entity_id": entity, "transition": transition} if fade_off else {"entity_id": entity}))
     return calls
 
 
@@ -138,6 +139,8 @@ class HomeAssistant(SceneDriver):
         self.kinds = {}            # entity left as it is -> kind(): how it can join in
         self.assign()
         self.gen, self.flashing, self.home = 0, set(), None   # flashing: lanes of lights left as they are, playing
+        self.brief = False         # taken over for one celebration only (no game look): it ends back as they were
+        self.given_back = set()    # team lights that faded back to how they were already (brief)
         self.ball = None           # the palette of the team with the ball (football), None: not known
         self.later = None          # (role_of, team_ids, ball_ids) with lights picked mid-game, for the next game
         self.place = dict          # () -> {light: rank on the map}; the engine points it at the light map
@@ -329,6 +332,8 @@ class HomeAssistant(SceneDriver):
             return   # unreachable: keep what we saved and try again later
         if self.saved:
             for i, s in self.saved.items():
+                if i in self.given_back:   # faded back already, as the celebration ended
+                    continue
                 for service, body in restore_calls(i, s):
                     try:
                         self.api.call(service, body)
@@ -336,7 +341,8 @@ class HomeAssistant(SceneDriver):
                         log("home assistant error:", e)
             self.saved = None
             log(f"{self.name}: lights back to how they were")
-        self.active = False
+        self.active, self.brief = False, False
+        self.given_back = set()
         if self.later:   # lights picked during the game: they join in from now on
             self.role_of, self.team_ids, self.ball_ids = self.later
             self.later = None
@@ -436,7 +442,8 @@ class HomeAssistant(SceneDriver):
             self._call("turn_on", body)
 
     def _effect(self, plan, gen, lane, ids):
-        """One lane on team lights, then they blend back to the team look."""
+        """One lane on team lights, then they blend back to the team look (taken over for this celebration
+        only, with no game look to go back to: back to exactly how they were)."""
         t0 = time.time()
         for c in plan["lanes"][lane]:
             if not self._wait(t0 + c["t"], gen):
@@ -444,8 +451,21 @@ class HomeAssistant(SceneDriver):
             self._send(part(ids, c), c)
         if not self._wait(t0 + plan["ends"][lane], gen):
             return
-        if plan["end"] == "team" and self.home:
+        if plan["end"] == "team" and self.brief:
+            self.give_back(ids, plan["back"])
+        elif plan["end"] == "team" and self.home:
             self.look(ids, self.home, transition=plan["back"])   # blend back, don't jump
+
+    def give_back(self, ids, transition):
+        """Team lights fade straight back to how they were before we took them (release() then leaves them be)."""
+        saved = self.saved or {}
+        for i in ids:
+            s = saved.get(i)
+            if s is None or i in self.given_back:
+                continue
+            for service, body in restore_calls(i, s, transition, fade_off=True):
+                self._call(service, body)
+            self.given_back.add(i)
 
     def _flash(self, make, lane, flash):
         """One lane on lights left as they are: the ones that are on right now (and switches, on or not), then

@@ -56,6 +56,17 @@ Versions before 2.0 are the original project's.
     in team colours. Quiet rooms are hatched on the light map.
   - The Game page says when a rule is holding the lights back, and when it last did. The test buttons
     always play.
+- **"Back to how they were" now means it, on your lights and in the preview** (2.0.0b13):
+  - **Play on my lights** (with no game on, or in a game with team colours off), the test buttons with no
+    game on, and celebrations in a game with team colours off take the lights for that one celebration. As
+    it ends, every light now fades straight back to exactly how it was, over the celebration's **Fade back
+    over** time. Before, team lights faded to team colours first and then jumped back over 1 s.
+    A light that was off fades out.
+  - In a game with team colours on, team lights still blend back to team colours, as before.
+  - The editor's preview plays along with **Play on my lights**: it starts when your lights do (the button
+    says **Getting ready…** while they go into team colours), and ends with each light back as it was
+    (lights left as they are join in only if they're on, as for real). If a game's on with team colours, it
+    says so and ends in team colours. The **Preview** button still shows a celebration in a game.
 - **Select several blocks and move them together; duplicate a celebration** (2.0.0b12):
   - **Select several blocks on the timeline, across rows:** Shift-click them (Ctrl or ⌘ too), or drag a box
     round them on empty timeline. On a phone or tablet, turn on **Select** above the timeline, then tap

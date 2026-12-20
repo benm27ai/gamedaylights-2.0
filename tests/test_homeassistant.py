@@ -235,6 +235,30 @@ class TestHomeAssistant(unittest.TestCase):
         self.assertEqual([round(b["brightness"] / 255, 1) for b in loss], [0.8, 0.1])   # sinks and stays low
         d.release()
 
+    def test_one_off_fades_straight_back_to_how_they_were(self):
+        """Taken for one celebration only (Play on my lights, a test button, a game with team colours off): as it
+        ends, team lights fade straight back to how they were, over the show's own fade, not via team colours."""
+        d = self.driver({"light.lamp": "team", "light.strip": "team"})
+        d.take_over()
+        d.brief = True   # (the engine's take_over(brief=True))
+        pal = {"hue": [(0, 34, 68), (105, 190, 40)]}
+        d.team(pal)
+        n = len(self.fake.calls)
+        show = {"length": 0.6, "back": 2, "lanes": {"team": [{"start": 0, "dur": 0.6, "fx": "glow", "c1": "secondary", "b1": 1}]}}
+        d.effect(Effect("td", 5), pal, pal, show=show)
+        time.sleep(1.2)
+        after = self.fake.calls[n + 1:]   # (after the glow)
+        self.assertNotIn([0, 34, 68], [b.get("rgb_color") for _, b in after])   # no detour through team colours
+        self.assertIn(("turn_on", {"entity_id": "light.lamp", "transition": 2.0, "brightness": 200, "color_temp_kelvin": 2700}), after)
+        self.assertIn(("turn_off", {"entity_id": "light.strip", "transition": 2.0}), after)   # was off: fades out
+        L = self.fake.lights
+        self.assertEqual((L["light.lamp"]["attributes"]["color_temp_kelvin"], L["light.strip"]["state"]), (2700, "off"))
+        n = len(self.fake.calls)
+        d.release()
+        self.assertEqual(self.fake.calls[n:], [])   # back already: nothing sent twice
+        self.assertIsNone(self.state["saved"].get("h"))
+        self.assertFalse(d.active or d.brief)
+
     def test_map_order_and_lights_left_out(self):
         d = self.driver({"light.lamp": "team", "light.strip": "team", "light.bulb": "team"})
         d.place = lambda: {"light.bulb": 0, "light.lamp": 1, "light.strip": 2}   # left to right on the map

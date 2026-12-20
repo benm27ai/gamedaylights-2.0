@@ -373,5 +373,39 @@ class TestCelebrations(unittest.TestCase):
                                  ("Win", "victory", 120.0, [])])
 
 
+
+class TestTryShow(unittest.TestCase):
+    def test_play_on_my_lights_says_where_the_lights_go_back_to(self):
+        """No game, or a game with team colours off: the lights are taken for this one and go back to how they
+        were. A game with team colours on: they're ours already and go back to team colours. The page is told
+        which, as the lights start."""
+        d = Path(tempfile.mkdtemp())
+        cfg, state = Config(d / "config.json"), State(d / "state.json")
+        cfg.update(teams=["nfl:SEA"])
+        e = eng.Engine(cfg, state)
+        e.load_devices()
+        log = []
+
+        class Scene:
+            ok, active, brief, saved, id = True, False, False, None, "h"
+            def take_over(self): self.active = True; log.append("take")
+            def team(self, pal): log.append("team")
+            def effect(self, *a, **k): log.append(("effect", self.brief))
+            def interrupt(self): pass
+            def release(self): self.active = self.brief = False; log.append("release")
+        sc = Scene()
+        e.scenes = [sc]
+        show = {"name": "T", "length": 0.2, "back": 0, "lanes": {"team": [{"start": 0, "dur": 0.2, "fx": "glow"}]}}
+        for game_id, active, back, expect in (
+                (None, False, "was", ["take", "team", ("effect", True), "release"]),
+                ("401", True, "team", [("effect", False)]),
+                ("401", False, "was", ["take", "team", ("effect", True), "release"])):
+            sc.active, log[:] = active, []
+            reply = {"back": None, "started": threading.Event()}
+            e.try_show(show, "nfl:SEA", game_id, reply)
+            self.assertTrue(reply["started"].is_set())
+            self.assertEqual((reply["back"], log), (back, expect))
+            self.assertEqual(sc.active, active)   # (a game's team colours stay on)
+
 if __name__ == "__main__":
     unittest.main()

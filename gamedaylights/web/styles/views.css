@@ -760,6 +760,7 @@
 .cb-stage { background: radial-gradient(120% 90% at 50% 110%, rgba(255, 255, 255, .035), transparent 60%), var(--bg-deep); }
 .cb-stage-head { display: flex; align-items: center; justify-content: space-between; padding: 14px var(--pad) 0; }
 .cb-clock { font-size: 12.5px; color: var(--text-2); letter-spacing: .02em; }
+.cb-edit .btn.is-busy:disabled { opacity: .7; cursor: progress; }
 .cb-stage-lights { display: grid; gap: 22px; padding: 18px var(--pad) 24px; }
 .cb-bulbs { display: grid; grid-template-columns: 128px minmax(0, 1fr); align-items: center; gap: 16px; }
 .cb-bulbs-label { display: grid; gap: 2px; }

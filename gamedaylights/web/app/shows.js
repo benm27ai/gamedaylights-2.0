@@ -279,15 +279,19 @@ export const ROOM_LIGHT = {rgb: [255, 196, 140], bri: 0.55};   // a flash light,
 /** Commands with 'current' filled in: how this light was before the show (`home`). */
 const asWas = (cmds, home) => cmds.map((c) => (c.rgb === 'current' ? {...c, rgb: home.rgb, bri: home.bri} : c));
 
+export const OFF = {rgb: null, bri: 0};
+
 /**
  * One light at time t, playing `lane`. home: how it looks before (and after) the show; i: where it is among the
  * lane's lights, in map order, counting only the lights that join in (for dance, chase and sparkle); game:
  * 'team' (team colours, blending back to the team look) or 'asis' (back to how it was), over the show's `back`.
+ * after: where a team light goes back to, if not the team look (taken for one celebration, with no game look
+ * on: how it was before; null when it was off).
  */
-export function lightAt(plan, t, lane, home, i, game = lane === 'team' ? 'team' : 'asis') {
+export function lightAt(plan, t, lane, home, i, game = lane === 'team' ? 'team' : 'asis', after = home) {
   const mine = asWas((plan.lanes[lane] || []).filter((c) => hits(c.part, i)), home);
-  const end = plan.ends[lane], tr = plan.back ?? BACK;
-  if (end && (game !== 'team' || plan.end === 'team')) mine.push({t: end, rgb: home.rgb, bri: home.bri, tr});
+  const end = plan.ends[lane], tr = plan.back ?? BACK, to = after || OFF;
+  if (end && (game !== 'team' || plan.end === 'team')) mine.push({t: end, rgb: to.rgb, bri: to.bri, tr});
   return follow(mine, t, home);
 }
 
