@@ -270,6 +270,83 @@ class TestHomeAssistant(unittest.TestCase):
         self.assertIsNone(self.state["saved"].get("h"))
         self.assertFalse(d.active or d.brief)
 
+    def in_a_game(self):
+        """A driver with the team look on, then one light dimmed to a warm white by you and one switched off."""
+        d = self.driver({"light.lamp": "team", "light.bulb": "team", "light.strip": "team"})
+        d.check_after, d.check_gap = 0.2, 0.2
+        d.take_over()
+        d.team(self.PAL)
+        L = self.fake.lights
+        L["light.lamp"]["attributes"].update(color_mode="color_temp", color_temp_kelvin=2200, brightness=64, rgb_color=None, hs_color=None)
+        L["light.strip"]["state"] = "off"
+        return d, L
+
+    PAL = {"hue": [(0, 34, 68), (105, 190, 40)]}
+    TRY = {"length": 0.6, "back": 0.4, "lanes": {"team": [{"start": 0, "dur": 0.6, "fx": "glow", "c1": "secondary", "b1": 1, "ease": 0}]}}
+
+    def look_of(self, i):
+        a = self.fake.lights[i]["attributes"]
+        return self.fake.lights[i]["state"], a.get("brightness"), a.get("color_temp_kelvin"), a.get("rgb_color")
+
+    def test_trying_one_out_mid_game_goes_back_to_just_before(self):
+        """Play on my lights in a game with the team look on: each light goes back to how it was just before, with
+        what you changed since the game began, not to the team look, and not to how it was before the game."""
+        d, L = self.in_a_game()
+        before = {i: self.look_of(i) for i in d.team_ids}
+        self.assertEqual(before["light.lamp"], ("on", 64, 2200, None))
+        saved = json.loads(json.dumps(d.saved))
+        self.assertTrue(d.lend())
+        d.effect(Effect("pulse", 0.6), self.PAL, self.PAL, self.TRY, 0.6)
+        time.sleep(0.3)
+        self.assertEqual({self.look_of(i)[3] and tuple(self.look_of(i)[3]) for i in d.team_ids}, {(105, 190, 40)})   # playing
+        time.sleep(0.9)
+        self.assertEqual(L["light.lamp"]["attributes"]["color_temp_kelvin"], 2200)
+        self.assertEqual(L["light.lamp"]["attributes"]["brightness"], 64)
+        self.assertEqual(self.look_of("light.bulb"), before["light.bulb"])   # (it was in the team look: still is)
+        self.assertEqual(L["light.strip"]["state"], "off")
+        n = len(self.fake.calls)
+        d.end_loan()
+        self.assertEqual(self.fake.calls[n:], [])   # back already: nothing sent twice
+        self.assertTrue(d.active)
+        self.assertEqual(d.saved, saved)            # the end of the game still goes back to before the game
+        d.release()
+        self.assertEqual(L["light.lamp"]["attributes"]["color_temp_kelvin"], 2700)
+
+    def test_a_score_after_trying_one_out_still_ends_in_team_colours(self):
+        """A real score right after it, while the check that the lights went back is still due: the check doesn't
+        undo the celebration or the team look, and they end in team colours."""
+        d, L = self.in_a_game()
+        d.lend()
+        d.effect(Effect("pulse", 0.6), self.PAL, self.PAL, self.TRY, 0.6)
+        time.sleep(0.7)
+        d.end_loan()
+        d.effect(Effect("td", 0.6), self.PAL, self.PAL, self.TRY, 0.6)
+        time.sleep(1.6)
+        self.assertEqual({tuple(self.look_of(i)[3]) for i in d.team_ids}, {(0, 34, 68), (105, 190, 40)})
+        self.assertEqual([self.look_of(i)[0] for i in d.team_ids], ["on"] * 3)
+        self.assertEqual([i for i in d.team_ids if i in ha.HomeAssistant.pending], [])
+        d.release()
+
+    def test_trying_one_out_cut_short_or_one_that_stays_as_it_ends(self):
+        """Stopped half way, or a celebration that stays as it ends: back to just before all the same. Trying
+        again straight away goes back to the same place, not to the middle of the last one."""
+        d, L = self.in_a_game()
+        lamp = lambda: (L["light.lamp"]["attributes"]["color_temp_kelvin"], L["light.lamp"]["attributes"]["brightness"])
+        d.lend()
+        d.effect(Effect("pulse", 5), self.PAL, self.PAL, dict(self.TRY, length=5), 5)
+        time.sleep(0.2)
+        d.interrupt()
+        self.assertEqual((lamp(), L["light.strip"]["state"]), ((2200, 64), "off"))
+        L["light.lamp"]["attributes"].update(color_temp_kelvin=None, brightness=200)   # (half way through its fade)
+        d.lend()
+        self.assertEqual((d.loan["light.lamp"]["value"], d.loan["light.lamp"]["bri"]), (2200, 64))
+        d.effect(Effect("pulse", 0.6), self.PAL, self.PAL, dict(self.TRY, end="hold"), 0.6)
+        time.sleep(0.8)
+        self.assertEqual(L["light.lamp"]["attributes"]["rgb_color"], [105, 190, 40])   # stays as it ends...
+        d.end_loan()
+        self.assertEqual((lamp(), L["light.strip"]["state"]), ((2200, 64), "off"))     # ...until it's over
+        d.release()
+
     def test_lights_left_as_they_are_really_go_back(self):
         """Kitchen pendants and the like, left as they are, join in a touchdown and must end exactly as they were:
         an RGBW light in its white mode goes back to white, and one that missed going back (the command lost on

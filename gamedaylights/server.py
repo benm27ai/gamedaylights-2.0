@@ -206,7 +206,8 @@ class App:
                 "lights": {r["id"]: [i for i, x in picks.items() if (x if x in known else "flash") == r["id"]] for r in rs},
                 "pixels": [{"id": x["id"], "name": x.get("name") or "Twinkly"} for x in cfg["devices"]
                            if x["type"] == "twinkly" and x.get("enabled", True)],
-                "map": lightmap.get(cfg), "ha": d.get("id"), "pregame_minutes": cfg["pregame_minutes"],
+                "map": lightmap.get(cfg), "rows": shows.clean_rows(cfg.get("rows")),
+                "ha": d.get("id"), "pregame_minutes": cfg["pregame_minutes"],
                 "sports": sports, "ball": shows.is_on(cfg, shows.BALL_MOMENT),
                 "fx": list(shows.FX), "min_rate": shows.MIN_RATE, "max_length": shows.MAX_LENGTH}
 
@@ -470,6 +471,8 @@ def make_handler(app):
                 return {"roles": rs, "lights": d.get("lights") or {}}
             elif p == "/api/map":   # the light map: {"rooms": {...}, "pins": {...}}
                 return {"map": lightmap.save(cfg, b.get("map"))}
+            elif p == "/api/rows":   # the timeline's rows, as you dragged them: {"roles": [ids], "lights": [ids]}
+                return {"rows": shows.save_rows(cfg, b)}
             elif p == "/api/shows/save":
                 s = shows.save(cfg, b.get("show"))
                 return {"show": dict(s, builtin=False), "msg": f"Saved \u201c{s['name']}\u201d."}
@@ -479,12 +482,13 @@ def make_handler(app):
                 if not any(d.ok for d in e.scenes):
                     raise ValueError("Home Assistant isn't connected, so there are no lights to play it on.")
                 key = b.get("team") if b.get("team") in cfg["teams"] else (cfg["teams"][0] if cfg["teams"] else None)
-                reply = {"back": "was", "started": threading.Event()}
+                reply = {"back": "was", "start": "team", "started": threading.Event()}
                 e.request(("show", b.get("show") or {}, key, reply))
                 # answer as it starts, so the page's preview plays along: "back" says where the lights go after
-                # it (the team look, in a game with it on; else how they were)
+                # it ("was": how they were just before; "team": the team look, if they couldn't be read first),
+                # "start" what it starts from ("team": team colours; "now": how they are, in a game)
                 started = reply["started"].wait(8)
-                return {"started": started, "back": reply["back"]}
+                return {"started": started, "back": reply["back"], "start": reply["start"]}
             elif p == "/api/tap":
                 return {"msg": e.tap()}
             elif p == "/api/saw":

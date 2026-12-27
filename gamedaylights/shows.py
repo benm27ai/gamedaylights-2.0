@@ -187,6 +187,27 @@ def roles(cfg):
     return [dict(r) for r in BUILTIN_ROLES] + [dict(r, builtin=False) for r in clean_roles(cfg.get("roles") or [])]
 
 
+def clean_rows(rows):
+    """The order of the timeline's rows, as you dragged them, made safe: {"roles": [role ids], "lights": [entity
+    ids]}. Ones not in it come after, in their usual order. It's how the timeline looks and nothing else: the
+    order lights play in (a dance, a chase) is the light map's."""
+    rows = rows if isinstance(rows, dict) else {}
+
+    def ids(key, ok, most):
+        v = rows.get(key)
+        return list(dict.fromkeys(i for i in (v if isinstance(v, list) else []) if isinstance(i, str) and ok(i)))[:most]
+    return {"roles": ids("roles", lambda i: i in LANES or ROLE_ID.fullmatch(i), len(LANES) + MAX_ROLES),
+            "lights": ids("lights", LIGHT_ID.fullmatch, 500)}
+
+
+def save_rows(cfg, rows):
+    rows = clean_rows(rows)
+    with cfg.lock:
+        cfg.data["rows"] = rows
+        cfg.save()
+    return rows
+
+
 def lane_of(show, role):
     """The lane a role plays in a show: its own if the show has one, else the built-in lane of its kind."""
     return role["id"] if role["id"] in show["lanes"] else base_lane(role["game"])

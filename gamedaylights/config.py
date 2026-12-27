@@ -54,6 +54,7 @@ DEFAULT_CONFIG = {
     "roles": [],            # your own light roles: [{"id": "r_...", "name", "game": "team" | "asis"}] (shows.py)
     "left_out": {},         # moment -> lights (entity / device ids) that sit it out; missing = every light joins in
     "map": {"rooms": {}, "pins": {}},   # the light map: rooms and lights on a floor plan (see lightmap.py)
+    "rows": {"roles": [], "lights": []},   # the timeline's rows, in the order you dragged them into (shows.py)
     "rules": {"bed": {"ids": [], "need": "all"}, "vacation": None, "limelight": True, "quiet": {}},   # house rules (rules.py)
     "theme": None,          # None | "shuffle" | a theme id
     "shuffle_minutes": 5,

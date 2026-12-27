@@ -71,6 +71,7 @@ export function render(root, {params, go}) {
     data.roles ||= S.BUILTIN_ROLES;
     data.pixels ||= [];
     data.map ||= {rooms: {}, pins: {}};
+    data.rows ||= {roles: [], lights: []};
   }
 
   // ---------------------------------------------------------------- your lights
@@ -820,9 +821,9 @@ export function render(root, {params, go}) {
     }
 
     // -- preview
-    // mirror: playing along with Play on my lights, with no game look to go back to: the lights start in team
-    // colours and end back as they were (the lights left as they are join in only if they're on), as the
-    // real ones do; else the preview is a celebration in a game, team lights going back to the team look
+    // mirror: playing along with Play on my lights, as the real ones do: the lights end back as they were (the
+    // lights left as they are join in only if they're on), and start in team colours ('team') or, in a game,
+    // as they are ('now'); else the preview is a celebration in a game, team lights going back to the team look
     let stageGroups = [], mirror = false;
     const wasOf = (id) => (id.startsWith('sample.') || !entity(id) ? S.ROOM_LIGHT : liveState(entity(id)) || S.OFF);
     function plan() {
@@ -845,7 +846,7 @@ export function render(root, {params, go}) {
     function paintStage() {
       if (stageMode === 'map' && stagePlan) {
         painted ||= painter({show, pal: S.palFrom(pal()), map: data.map, roles: data.roles, lights: data.lights, entity, total: show.length,
-          after: mirror ? 'was' : 'team'});
+          after: mirror ? 'was' : 'team', before: mirror === 'now' ? 'was' : 'team'});
         stagePlan.paint(painted.at(t));
         clock.textContent = `${tc(Math.min(t, show.length))} / ${tc(show.length)}`;
         return;
@@ -859,7 +860,7 @@ export function render(root, {params, go}) {
       for (const b of stage.querySelectorAll('.cb-bulb[data-light]')) {
         const id = b.dataset.light, w = where.get(id);
         const s = !w ? (mirror ? wasOf(id) : S.ROOM_LIGHT)
-          : w.g.game === 'team' ? S.lightAt(p, t, w.g.lane, home.get(id), w.i, 'team', mirror ? wasOf(id) : undefined)
+          : w.g.game === 'team' ? S.lightAt(p, t, w.g.lane, mirror === 'now' ? wasOf(id) : home.get(id), w.i, 'team', mirror ? wasOf(id) : undefined)
           : S.lightAt(p, t, w.g.lane, mirror ? wasOf(id) : S.ROOM_LIGHT, w.i, 'asis');
         const on = s.rgb && s.bri > 0.004;
         b.style.setProperty('--c', on ? `rgb(${s.rgb.map(Math.round).join(' ')})` : 'transparent');
@@ -891,7 +892,7 @@ export function render(root, {params, go}) {
               h('span', {class: 'cb-bulb-glow'}), h('span', {class: 'cb-bulb-core'}))),
             ids.length > MAX_BULBS ? h('span', {class: 'hint cb-more'}, `+${ids.length - MAX_BULBS}`) : null));
       };
-      mount(stage, data.roles.map(row));
+      mount(stage, rolesInOrder().map(row));
     }
 
     function play() {
@@ -930,9 +931,10 @@ export function render(root, {params, go}) {
         }
         const r = await act('shows/try', {show, team: pal().key || null});   // (answers as the lights start)
         if (!r) return;
-        toast(r.back === 'team' ? 'Playing on your lights. A game’s on, so they go back to team colours after.' : 'Playing on your lights');
+        toast(r.back === 'team' ? 'Playing on your lights. Couldn’t tell how they are now, so they go back to team colours after.'
+          : 'Playing on your lights. They go back to how they are now after.');
         stop(); seek(0);
-        mirror = r.back !== 'team';
+        mirror = r.back === 'team' ? false : r.start || 'team';
         play();
       } finally {
         trying = false; paintTry();
@@ -957,6 +959,9 @@ export function render(root, {params, go}) {
         h('div', {class: 'cb-dropmode', title: `What dragging blocks onto another row does. Hold ${ALT} as you let go for the other one.`},
           h('span', {class: 'eyebrow'}, 'Onto a row'),
           seg([['move', 'Move'], ['copy', 'Copy']], dropMode, (v) => { dropMode = v; localStorage.setItem('gdl.cb.drop', v); }, 'seg-sm')),
+        data.rows.roles.length || data.rows.lights.length ? h('button', {type: 'button', class: 'btn btn-ghost btn-sm cb-rows-reset',
+          title: 'Put the rows back in their usual order: the lights as they are on your map, left to right',
+          onClick: () => setRows({roles: [], lights: []})}, 'Reset rows') : null,
         h('button', {class: 'btn btn-ghost btn-sm btn-icon', title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo', disabled: !undo.length, onClick: () => doUndo()}, icon('undo', 16)))));
     function toolsBarState() { tl.classList.toggle('picking', picking); }
     /** Zoom, in the corner above the row names. */
@@ -1041,14 +1046,42 @@ export function render(root, {params, go}) {
     }
     const fillAt = (lane) => (S.LIGHT_ID.test(lane) ? {i: 0, n: 1} : null);   // a light's own lane: one light
 
-    /** The rows: each role, then (unless folded) each of its lights in map order. */
+    // the order of the rows: as you dragged them (data.rows, the same for every celebration), the rest after in
+    // their usual order (roles: built-in ones first; lights: map order). Only how the timeline looks: a dance or
+    // a chase still goes through the lights in map order
+    const inOrder = (ids, saved) => {
+      const at = new Map(saved.map((id, n) => [id, n]));
+      return ids.map((id, i) => [id, at.get(id) ?? saved.length + i]).sort((a, b) => a[1] - b[1]).map((v) => v[0]);
+    };
+    const rolesInOrder = () => inOrder(data.roles.map((r) => r.id), data.rows.roles).map(roleById);
+    /** The rows a row can trade places with: every role, or the lights of its role. */
+    const siblings = (row) => (row.kind === 'role' ? rolesInOrder().map((r) => r.id)
+      : rowsNow.filter((r) => r.kind === 'light' && r.role.id === row.role.id).map((r) => r.key));
+
+    /** Put a row at place `to` among its siblings (a role takes its lights along), and keep it that way. */
+    async function moveRow(row, to) {
+      const was = siblings(row), keys = was.filter((k) => k !== row.key);
+      to = clamp(to, 0, keys.length);
+      keys.splice(to, 0, row.key);
+      if (keys.join() === was.join()) return;
+      await setRows(row.kind === 'role' ? {...data.rows, roles: keys}
+        : {...data.rows, lights: [...data.rows.lights.filter((k) => !keys.includes(k)), ...keys]});
+    }
+    async function setRows(next) {
+      const before = data.rows;
+      const show1 = (rows) => { data.rows = rows; if (!tl.isConnected) return; drawTimeline(); if (stageMode === 'lanes') { drawStage(); seek(t); } };
+      show1(next);
+      if (!await act('rows', next) && data.rows === next) show1(before);   // (not saved: act() said why)
+    }
+
+    /** The rows: each role, then (unless folded) each of its lights. */
     function timelineRows() {
       const L = roleLights();
       const where = new Map();   // light -> {i, n}: where it is among the lights playing its lane
       for (const g of groupsOf(L)) g.ids.forEach((id, i) => where.set(id, {i, n: g.ids.length}));
       const rows = [];
-      for (const role of data.roles) {
-        const ids = L[role.id] || [];
+      for (const role of rolesInOrder()) {
+        const ids = inOrder(L[role.id] || [], data.rows.lights);
         const lane = S.laneOf(show, role);
         rows.push({kind: 'role', key: role.id, role, ids, lane, own: Object.hasOwn(show.lanes, role.id), from: S.baseLane(role.game)});
         if (collapsed.has(role.id)) continue;
@@ -1062,7 +1095,8 @@ export function render(root, {params, go}) {
       const isActive = active === key && own;
       if (kind === 'light') {
         const out = own && !show.lanes[key].length;
-        return h('div', {class: ['cb-tl-label', 'light', !own && 'follows', out && 'left-out', isActive && 'active']},
+        return h('div', {class: ['cb-tl-label', 'light', !own && 'follows', out && 'left-out', isActive && 'active'], dataset: {row: key}},
+          gripFor(row, nameOf(key)),
           h('div', {class: 'cb-tl-name'}, h('b', {title: nameOf(key)}, nameOf(key)),
             own ? h('button', {type: 'button', class: 'cb-follow-btn', title: `Same as ${role.name} again${out ? '' : ' (drops its own blocks)'}`,
               'aria-label': `${nameOf(key)}: same as ${role.name} again`, onClick: () => followLane(key)}, icon('link', 13))
@@ -1073,7 +1107,8 @@ export function render(root, {params, go}) {
       const n = row.ids.length, open = !collapsed.has(key);
       const count = n ? plural(n, 'light') : role.builtin ? 'none picked' : 'no lights yet';
       const base = roleById(row.lane)?.name || 'Team colours';
-      return h('div', {class: ['cb-tl-label', 'role', !own && 'follows', isActive && 'active']},
+      return h('div', {class: ['cb-tl-label', 'role', !own && 'follows', isActive && 'active'], dataset: {row: key}},
+        gripFor(row, role.name),
         h('div', {class: 'cb-tl-name'},
           n ? h('button', {type: 'button', class: 'cb-fold', 'aria-expanded': String(open), title: open ? 'Hide its lights' : 'Show its lights',
             'aria-label': `${open ? 'Hide' : 'Show'} the lights in ${role.name}`, onClick: () => toggleRole(key)}, icon(open ? 'chevDown' : 'chevRight', 14))
@@ -1085,6 +1120,92 @@ export function render(root, {params, go}) {
               'aria-label': `Leave ${role.name} out`, onClick: () => leaveOut(key)}, icon('eyeOff', 14)) : null),
         h('span', {class: 'hint', title: own ? count : `${count}, doing what ${base} do`},
           own && !role.builtin && !show.lanes[key].length ? 'Left out' : own ? count : `As ${base}`));
+    }
+
+    /** The handle at the left of a row's name. The whole name drags too (onNameDown); this also takes the arrow keys. */
+    const gripFor = (row, name) => (siblings(row).length < 2 ? null
+      : h('button', {type: 'button', class: 'cb-grip', 'aria-label': `Move ${name}: up and down arrow keys`,
+        title: row.kind === 'role' ? 'Drag to move this group' : `Drag to move this light within ${row.role.name}`,
+        onKeydown: async (e) => {
+          if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+          e.preventDefault();
+          e.stopPropagation();
+          const moved = moveRow(row, siblings(row).indexOf(row.key) + (e.key === 'ArrowUp' ? -1 : 1));
+          labelEl(row.key)?.querySelector('.cb-grip')?.focus({preventScroll: true});   // (redrawn already, saved in a moment)
+          await moved;
+        }}, icon('grip', 12)));
+    const labelEl = (key) => [...tl.querySelectorAll('.cb-tl-label[data-row]')].find((n) => n.dataset.row === key);
+
+    /**
+     * Dragging a row by its name: a light among the lights of its role, or a role (with its lights) among the
+     * roles. A line shows where it lands. On a touch screen, press and hold the name first (a swipe still
+     * scrolls the page). Esc puts it back.
+     */
+    function onNameDown(e, row, el) {
+      if (e.button > 0 || drag || e.target.closest('button:not(.cb-grip)')) return;
+      const keys = siblings(row), at0 = keys.indexOf(row.key);
+      if (keys.length < 2) return;
+      const touch = e.pointerType === 'touch', x0 = e.clientX, y0 = e.clientY;
+      let on = false, went = false, to = at0, line = null, y = y0, frame = 0;   // went: moved since it was picked up
+      // a row's own label and lane, and for a role those of its lights too
+      const parts = (key) => {
+        const k = rowIdx(key), out = [rowsNow[k]];
+        if (row.kind === 'role') for (let j = k + 1; rowsNow[j]?.kind === 'light'; j++) out.push(rowsNow[j]);
+        return out.flatMap((r) => [labelEl(r.key), laneEl(r.key)]).filter(Boolean);
+      };
+      const spans = () => keys.map((k) => { const p = parts(k); return [p[0].getBoundingClientRect().top, p[p.length - 1].getBoundingClientRect().bottom]; });
+      const start = () => {
+        on = true;
+        tl.classList.add('moving-row');
+        parts(row.key).forEach((n) => n.classList.add('row-moving'));
+        tl.appendChild(line = h('div', {class: ['cb-row-line', row.kind]}));
+        frame = requestAnimationFrame(edge);
+        paint();
+      };
+      function paint() {
+        const s = spans();
+        const n = s.filter(([a, b], k) => k !== at0 && y > (a + b) / 2).length;   // how many of the others it's below
+        to = n;
+        const slot = n < at0 ? s[n][0] : n > at0 ? s[n][1] : s[at0][0];   // (its own place: along its top)
+        line.classList.toggle('same', n === at0);
+        Object.assign(line.style, {top: `${slot - tl.getBoundingClientRect().top - 1}px`, left: `${tl.scrollLeft}px`, width: `${tl.clientWidth}px`});
+      }
+      // near the top or bottom of the window: scroll along
+      function edge() {
+        frame = requestAnimationFrame(edge);
+        const v = y < 60 ? y - 60 : y > innerHeight - 60 ? y - innerHeight + 60 : 0;
+        if (!v || !went) return;
+        window.scrollBy(0, clamp(v, -60, 60) * 0.25);
+        paint();
+      }
+      const move = (ev) => {
+        y = ev.clientY;
+        if (on) { ev.preventDefault(); went ||= Math.abs(y - y0) > 8; paint(); return; }
+        const far = Math.hypot(ev.clientX - x0, ev.clientY - y0);
+        if (touch && !e.target.closest('.cb-grip')) { if (far > 8) done(); } else if (far >= 4) start();
+      };
+      const noScroll = (ev) => { if (on) ev.preventDefault(); };
+      const hold = touch ? setTimeout(() => { if (!on) start(); }, 350) : 0;
+      function done() {
+        clearTimeout(hold);
+        cancelAnimationFrame(frame);
+        el.removeEventListener('pointermove', move);
+        el.removeEventListener('pointerup', up);
+        el.removeEventListener('pointercancel', done);
+        el.removeEventListener('touchmove', noScroll);
+        line?.remove();
+        tl.classList.remove('moving-row');
+        tl.querySelectorAll('.row-moving').forEach((n) => n.classList.remove('row-moving'));
+        drag = null;
+      }
+      const up = () => { const go1 = on && to !== at0; done(); if (go1) moveRow(row, to); };
+      if (!touch) { e.preventDefault(); tl.focus({preventScroll: true}); }
+      el.setPointerCapture(e.pointerId);
+      el.addEventListener('pointermove', move);
+      el.addEventListener('pointerup', up);
+      el.addEventListener('pointercancel', done);
+      el.addEventListener('touchmove', noScroll, {passive: false});
+      drag = {cancel: done, key() {}};
     }
 
     function drawTimeline() {
@@ -1113,17 +1234,19 @@ export function render(root, {params, go}) {
       ruler.appendChild(end);
       rows.forEach((row, k) => {
         const lane = lanes[k], id = row.key;
+        const label = lane.previousElementSibling;
+        if (label.querySelector('.cb-grip')) label.addEventListener('pointerdown', (e) => onNameDown(e, row, label));
         lane.appendChild(h('div', {class: 'cb-past', style: {left: x(show.length) + 'px'}}));
         if (!row.own) {   // a ghost of what it plays now (this light's part of it), and a way to give it its own
           const at = row.kind === 'light' && row.n ? {i: row.i, n: row.n} : null;
           (show.lanes[row.lane] || []).forEach((c) => lane.appendChild(h('div', {class: 'cb-ghost', style: {left: x(c.start) + 'px', width: Math.max(6, x(c.dur)) + 'px'}},
             clipFill(c, pal(), 0, at))));
-          const label = row.kind === 'role' ? `Own lane for ${row.role.name}` : 'Own blocks';
+          const own = row.kind === 'role' ? `Own lane for ${row.role.name}` : 'Own blocks';
           lane.appendChild(h('button', {type: 'button', class: 'btn btn-sm cb-own',
             title: row.kind === 'role' ? `Give ${row.role.name} blocks of its own, starting from a copy of these`
               : `Give ${nameOf(id)} blocks of its own, starting from a copy of what it plays now`,
-            'aria-label': row.kind === 'role' ? label : `Own blocks for ${nameOf(id)}`,
-            onClick: () => ownLane(id, row.from)}, icon('plus', 14, 2), h('span', {class: 'cb-own-text'}, label)));
+            'aria-label': row.kind === 'role' ? own : `Own blocks for ${nameOf(id)}`,
+            onClick: () => ownLane(id, row.from)}, icon('plus', 14, 2), h('span', {class: 'cb-own-text'}, own)));
           lane.addEventListener('pointerdown', (e) => onEmptyDown(e, id, lane, false));
           lane.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) ownLane(id, row.from); });
           return;
@@ -1638,13 +1761,13 @@ export function render(root, {params, go}) {
       mount(insp,
         h('div', {class: 'cb-insp-head'}, h('div', null, h('div', {class: 'eyebrow'}, 'This celebration'), h('div', {class: 'h2'}, 'Settings'))),
         h('div', {class: 'cb-insp-body'},
-          h('p', {class: 'hint'}, `Select a block on the timeline to change it. Double-click a lane, or use Add, to put a new one at the playhead. Select several with Shift-click or by dragging a box round them (on a touch screen, turn on Select), then drag them together, in time or up and down onto other rows. Pinch, or Ctrl/⌘ + scroll, to zoom.`),
+          h('p', {class: 'hint'}, `Select a block on the timeline to change it. Double-click a lane, or use Add, to put a new one at the playhead. Select several with Shift-click or by dragging a box round them (on a touch screen, turn on Select), then drag them together, in time or up and down onto other rows. Drag a row by its name to move it (on a touch screen, press and hold it first). Pinch, or Ctrl/⌘ + scroll, to zoom.`),
           h('div', {class: 'cb-field'}, h('label', null, 'How long'), h('div', {class: 'cb-nums'},
             numBox('Lasts', show.length, (v) => { show.length = clamp(v, Math.max(1, ...ends()), S.MAX_LENGTH); }))),
           h('div', {class: 'cb-field'}, h('label', null, 'When it ends'),
             seg([['team', 'Back to how they were'], ['hold', 'Stay as it ends']], show.end, (v) => { snapshot(); show.end = v; commit(); }, 'seg-sm'),
             h('span', {class: 'hint'}, show.end === 'team'
-              ? 'In a game with team colours on, team lights blend back to them. Otherwise (Play on my lights, or a game with team colours off) every light goes back to exactly how it was, over the fade below. The preview shows a game; Play on my lights shows your lights.'
+              ? 'In a game with team colours on, team lights blend back to them after a score. Otherwise (Play on my lights, or a game with team colours off) every light goes back to exactly how it was, over the fade below. The preview shows a game; Play on my lights shows your lights.'
               : 'Team lights stay as the celebration ends, until the next one (with no team colours on, they go back to how they were just after). The rest still go back to how they were.')),
           h('div', {class: 'cb-field'}, h('label', null, 'Between blocks'),
             seg(Object.entries(S.GAPS), show.gaps, (v) => { snapshot(); show.gaps = v; commit(); }, 'seg-sm'),

@@ -156,6 +156,7 @@ export function createMock() {
   const leftOut = {'football:flag': ['light.living_room_tv_lightstrip', 'light.living_room_shelf', 'light.kitchen_under_cabinet', 'light.living_room_floor_lamp', 'light.entry_sconces'],
     'football:challenge': ['light.living_room_tv_lightstrip', 'light.living_room_shelf', 'light.kitchen_under_cabinet', 'light.living_room_floor_lamp', 'light.entry_sconces'],
     'football:opp_td': notIn(FAMILY), 'football:opp_fg': notIn(['light.family_room_tv_backlight'])};
+  let rows = {roles: [], lights: []};      // the timeline's rows, once you've dragged them
   let lightMap = {rooms: {}, pins: {}};   // laid out by the page the first time, like a real install
   // moments switched off (shows.py is_on / set_on): a few follow a switch of their own in the settings
   let momentsOff = ['football:challenge', 'football:opp_pat', 'football:opp_two'];
@@ -262,7 +263,7 @@ export function createMock() {
     ball: !momentsOff.includes('football:ball'),
     roles: allRoles(),
     lights: Object.fromEntries(allRoles().map((r) => [r.id, Object.keys(roles).filter((k) => roles[k] === r.id)])),
-    pixels: [{id: 'tw1', name: 'Tree'}], map: lightMap, ha: 'ha1', pregame_minutes: cfg.pregame_minutes,
+    pixels: [{id: 'tw1', name: 'Tree'}], map: lightMap, rows: JSON.parse(JSON.stringify(rows)), ha: 'ha1', pregame_minutes: cfg.pregame_minutes,
   });
 
   let us = 24, them = 17, clock = 252, ball = 'us', playing = null, playingUntil = 0, lastScoreAt = t0 - 94, cal = '', delay = 38;
@@ -339,7 +340,7 @@ export function createMock() {
     const bf = otherGame(now), g = following === '403' ? bf : cin, away = pausedUntil || ruleNow().vacation;
     const picked = Object.keys(roles).length;
     return {
-      version: '2.0.0b16', setup_done: cfg.setup_done, game: away ? null : g, league: 'nfl', delay, delay_key: g.team, delay_team: g.abbr,
+      version: '2.0.0b17', setup_done: cfg.setup_done, game: away ? null : g, league: 'nfl', delay, delay_key: g.team, delay_team: g.abbr,
       others: away ? [] : [following === '403' ? cin : bf], activity: activity.slice(0, 6),
       feed_lag: 7, last_score: g === cin ? `+7 (${us}-${them})` : '', ago: Math.round(now - lastScoreAt), hist: hist().map(([a, c, p]) => [a, c, p]),
       muted: false, skipped: null, paused_until: pausedUntil,
@@ -438,6 +439,7 @@ export function createMock() {
       return {};
     },
     map: (b) => { lightMap = JSON.parse(JSON.stringify(b.map)); return {map: lightMap}; },
+    rows: (b) => { rows = {roles: [...(b.roles || [])], lights: [...(b.lights || [])]}; return {rows}; },
     rules: (b) => { rules = JSON.parse(JSON.stringify(b.rules)); return {rules, ha: true, now: ruleNow(), paused_until: pausedUntil, held}; },
     pause: (b) => { pausedUntil = b.hours == null ? -1 : Date.now() / 1000 + b.hours * 3600; return {}; },
     resume: () => { pausedUntil = null; return {}; },
@@ -449,14 +451,14 @@ export function createMock() {
       return {show: sh, msg: `Saved \u201c${sh.name}\u201d.`};
     },
     'shows/delete': (b) => { const i = mine.findIndex((x) => x.id === b.id); if (i >= 0) mine.splice(i, 1); for (const k of Object.keys(chosen)) if (chosen[k] === b.id) delete chosen[k]; return {}; },
-    'shows/try': async (b) => {   // (answers as the lights start: in a game with team colours on, they go back to them)
-      const back = status().game && sport('football').look ? 'team' : 'was';
-      if (back === 'was') await new Promise((r) => setTimeout(r, 1300));   // into team colours first
+    'shows/try': async (b) => {   // (answers as the lights start: after it they go back to how they are now)
+      const start = status().game && sport('football').look ? 'now' : 'team';
+      if (start === 'team') await new Promise((r) => setTimeout(r, 1300));   // into team colours first
       playing = b.show?.name || 'Celebration'; playingUntil = Date.now() / 1000 + (b.show?.length || 8);
       const g = status().game;
       note('try', `Play on my lights: ${playing}`, [g ? `In ${g.abbr}’s colours` : null, `${Math.round(b.show?.length || 8)} s`,
-        back === 'team' ? 'then back to team colours' : 'then back to how they were'].filter(Boolean).join(' · '));
-      return {started: true, back};
+        'then back to how they were'].filter(Boolean).join(' · '));
+      return {started: true, back: 'was', start};
     },
   };
 

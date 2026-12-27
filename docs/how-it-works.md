@@ -276,7 +276,11 @@ up to 30 s). When the lights were taken for that one celebration only (**Play on
 on or with the game's team colours off, a test button with no game on, or any celebration in a game with
 team colours off), the team lights fade straight back to exactly how they were too, over the same time
 (the driver's `brief` take-over: `give_back()` puts each light back as it was saved, a light that was off
-fades out, and `release()` then leaves them be).
+fades out, and `release()` then leaves them be). In a game with team colours on, **Play on my lights** and the
+test buttons only borrow the team lights: `lend()` notes how each one is right now, and after it they fade
+back to exactly that, with whatever you changed since the game began, not to the team look (`end_loan()` sees
+to any still out: cut short, or a celebration that stays as it ends). What was saved before the game isn't
+touched, and a real score still blends back into team colours.
 
 **Between blocks** is set for each celebration (`gaps` in the show): **Hold the look** (`hold`, the
 default for built-in ones: a light keeps the look its last block left it in until its next block),
@@ -303,9 +307,11 @@ are kept in `moments_off`. Each moment's **Lights** button says which lights joi
 Pick a celebration for each moment, or open any of them in the timeline editor:
 drag blocks to move them, drag their edges to resize, double-click a lane to add one, preview it on
 your own lights in the page, and **Play on my lights** to try it for real. `POST /api/shows/try` answers
-as the lights start, with `back` (`"team"` in a game with team colours on, else `"was"`), and the preview
-plays along from then: with `"was"`, it ends with each light as it was just before (its live state from
-Home Assistant), and lights left as they are join in only if they're on. Select several blocks, on any
+as the lights start, with `back` (`"was"`: they go back to how they were just before; `"team"`: to team
+colours, in a game, if Home Assistant couldn't say how they were) and `start` (`"now"` in a game with team
+colours on, else `"team"`: they settle into team colours first), and the preview plays along from then: with
+`"was"`, it ends with each light as it was just before (its live state from Home Assistant), and lights left
+as they are join in only if they're on. Select several blocks, on any
 rows, with Shift-click (Ctrl or ⌘ too) or by dragging a box round them on empty timeline; on a touch screen,
 turn on **Select** first, then tap them or draw the box. Ctrl/⌘+A selects every block. Drag any selected
 block and they all move together: left or right in time (each stays between the blocks around it), or up
@@ -316,6 +322,13 @@ you drop them, over what's there, and blocks they overlap are cut back or split.
 its role gets blocks of its own first. With blocks selected, the arrow keys nudge them in time (Shift: a
 whole second) or move them a row up or down, Delete removes them, and the side panel gives them all one
 effect or colour.
+
+**The rows' order** is yours: drag a row by its name, a light among the lights of its role, or a role (with its
+lights) among the roles. On a touch screen, press and hold the name first; with the keyboard, the handle at its
+left takes the up and down arrows. It's one order for every celebration, kept in `rows` in `config.json`
+(`{"roles": [...], "lights": [...]}`, `POST /api/rows`); rows not in it come after, in their usual order (lights
+in map order), and **Reset rows** empties it. It's only how the timeline looks: the order lights play in is
+still the map's.
 
 **Duplicate** (on each card in the Library, and in the editor's settings) starts a new, unsaved celebration
 as a copy of another, yours or a built-in one, to make a different one from; from the editor it carries the

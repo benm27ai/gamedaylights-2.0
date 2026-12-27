@@ -56,6 +56,18 @@ Versions before 2.0 are the original project's.
     in team colours. Quiet rooms are hatched on the light map.
   - The Game page says when a rule is holding the lights back, and when it last did. The test buttons
     always play.
+- **Play on my lights really puts your lights back, even during a game** (2.0.0b17):
+  - In a game with team colours on, trying a celebration out used to end in team colours at full brightness,
+    even if you had dimmed the room. Now each light goes back to how it was just before you pressed the
+    button: dimmed, off, or in team colours. The test buttons do the same. A real score still ends in team
+    colours, and the end of the game still goes back to how the lights were before it.
+  - It starts from how the lights are, without a stop in team colours first, and the preview plays along.
+  - Stopping it half way, or a celebration that stays as it ends, goes back too.
+- **Put the timeline's rows in your own order** (2.0.0b17): drag a row by its name, a light within its group
+  or a whole group with its lights (on a touch screen, press and hold the name first; with the keyboard, the
+  handle takes the up and down arrows). The order is the same in every celebration, and **Reset rows** puts
+  the usual one back. It only changes how the timeline looks: a dance or a chase still goes through your
+  lights in map order.
 - **Lights left as they are really go back after a celebration** (2.0.0b16):
   - RGBW lights in their white mode (many kitchen and ceiling lights) went back to the right brightness but
     stayed in the celebration's colour. They now go back to white.

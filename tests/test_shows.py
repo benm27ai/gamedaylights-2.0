@@ -192,6 +192,20 @@ class TestShows(unittest.TestCase):
             self.assertEqual(saved["devices"][0]["lights"], {"light.a": "r_tree01", "light.b": "flash", "light.c": "team"})
             self.assertEqual(sorted(saved["shows"][0]["lanes"]), ["flash", "r_tree01", "team"])   # (saved with sorted keys)
 
+    def test_the_order_of_the_rows(self):
+        """The timeline's rows, as you dragged them: kept safe, and nothing to do with the order lights play in."""
+        self.assertEqual(shows.clean_rows(None), {"roles": [], "lights": []})
+        self.assertEqual(shows.clean_rows({"roles": ["r_tree01", "team", "r_tree01", "../x", 5], "junk": 1,
+                                           "lights": ["light.b", "light.a", "light.b", "media_player.x", None]}),
+                         {"roles": ["r_tree01", "team"], "lights": ["light.b", "light.a"]})
+        cfg = Config(Path(tempfile.mkdtemp()) / "config.json")
+        cfg.update(map={"rooms": {}, "pins": {"light.a": {"x": 1, "y": 1, "f": ""}, "light.b": {"x": 2, "y": 1, "f": ""}}})
+        self.assertEqual(shows.save_rows(cfg, {"roles": ["flash", "team"], "lights": ["light.b", "light.a"]}),
+                         {"roles": ["flash", "team"], "lights": ["light.b", "light.a"]})
+        self.assertEqual(Config(cfg.path)["rows"]["lights"], ["light.b", "light.a"])
+        self.assertEqual([r["id"] for r in shows.roles(cfg)], ["team", "flash"])
+        self.assertEqual(lightmap.arrange(["light.b", "light.a"], lightmap.order(cfg)), ["light.a", "light.b"])
+
     def test_switch_moments_on_and_off(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = Config(Path(tmp) / "config.json")

@@ -341,7 +341,8 @@ class Engine:
         """Run one event on every device, in `pal` colours, then back to `home`: the pixel animation on
         Twinkly and the preview, the celebration chosen for this moment (shows.py) on Home Assistant lights.
         source: "game" (a moment in a game), "test" (a test button) or "" (not logged); back: the lights are
-        taken for this one only, and go back to how they were after it (for the activity log)."""
+        taken for this one only, and go back to how they were after it (for the activity log). A test button in
+        a game with the team look on only borrows them: they go back to how they were just before it."""
         eff = league.effect(kind)
         pal = eff.palette(pal)
         show = shows.for_event(self.cfg, league, kind)
@@ -350,12 +351,13 @@ class Engine:
         self.sitting_out = {d.id for d in self.pixels if d.id in skip}
         if any(d.ok and d.active and d.id not in skip for d in self.pixels):
             length = max(length, eff.length)
+        lent = source == "test" and not back and self.lend()
         log(f"playing {kind}: {show['name']} ({length:.0f}s)" + (f", {len(skip)} light(s) sitting it out" if skip else ""))
         entry = None
         if source:
             sat = sum(1 for i in skip if "." in i or any(d.id == i for d in self.pixels))
             bits = [show["name"], f"{length:.0f} s", f"{sat} light{'s' if sat != 1 else ''} sat it out" if sat else None,
-                    "then back to how they were" if back else None]
+                    "then back to how they were" if back or lent else None]
             entry = self.note("celebration" if source == "game" else "test", self.label(league, kind),
                               " \u00b7 ".join(b for b in bits if b), show=show["name"], moment=shows.moment_key(league, kind),
                               score=self.score_line() if source == "game" else None, test=source == "test" or None)
@@ -374,6 +376,8 @@ class Engine:
                 self.activity.update(entry, detail=entry["detail"] + " \u00b7 cut short", cut=True)
             for d in self.scenes:
                 self.safe(d.interrupt)
+        if lent:
+            self.end_loan(show["back"])
         self.sitting_out = set()
         self.use(home)
         self.fade_out()
@@ -418,11 +422,23 @@ class Engine:
         while time.time() < until and not self.requests:
             time.sleep(0.1)
 
+    def lend(self):
+        """In a game with the team look on, before trying a celebration out: the lights note how they are right
+        now, to go back to that after it. False if none of them could (they then go back to the team look)."""
+        return any([self.safe(d.lend) for d in self.scenes if d.ok and d.active and hasattr(d, "lend")])
+
+    def end_loan(self, transition=1):
+        for d in self.scenes:
+            if hasattr(d, "end_loan"):
+                self.safe(d.end_loan, transition)
+
     def try_show(self, show, key, game_id, reply=None):
         """The timeline editor's "Play on my lights": one celebration on the Home Assistant lights, in a team's
-        colours (`key`, or the game's). In a game with the team look on, the lights go back to it after; else
-        (no game, or the look is off) they're taken for this one and fade straight back to how they were.
-        reply: {"back": "team" | "was", "started": Event}, filled in as it starts (the page plays along)."""
+        colours (`key`, or the game's), and then back to how they were just before it. With no game on (or the
+        team look off) they're taken for this one, and settle into team colours first; in a game with the look
+        on it starts from how they are now. A light we couldn't read first goes back to the team look.
+        reply: {"back": "was" | "team", "start": "team" | "now", "started": Event}, filled in as it starts (the
+        page plays along)."""
         show = shows.clean(show, keep_id=True)
         g = self.status.get("game")
         home = colors.palette(g["team"]) if game_id and g else colors.palette(key) if key else colors.DEFAULT
@@ -432,12 +448,13 @@ class Engine:
             for d in self.scenes:
                 self.safe(d.team, home)
             time.sleep(1.2)   # let them settle into the team colours first
+        was = borrow or self.lend()
         length = min(30.0, show["length"] * (2 if show["loop"] else 1))   # a looping one: twice round
         self.status["playing"] = show["name"]
         who = (g["abbr"] if game_id and g else key.split(":", 1)[-1] if key else None)
         entry = self.note("try", f"Play on my lights: {show['name']}",
                           " \u00b7 ".join(b for b in [f"In {who}\u2019s colours" if who else None, f"{length:.0f} s",
-                                                     "then back to how they were" if borrow else "then back to team colours"] if b),
+                                                     "then back to how they were" if was else "then back to team colours"] if b),
                           show=show["name"])
         eff = Effect("pulse", length, label=show["name"])
         for d in self.scenes:
@@ -445,7 +462,7 @@ class Engine:
                 self.safe(d.effect, eff, home, home, show, length)
         start = time.time()
         if reply is not None:
-            reply["back"] = "was" if borrow else "team"
+            reply["back"], reply["start"] = "was" if was else "team", "team" if borrow else "now"
             reply["started"].set()
         while time.time() < start + length + (show["back"] + 0.1 if show["end"] == "team" else 0.2):
             if self.requests:
@@ -458,6 +475,8 @@ class Engine:
         self.status["playing"] = None
         if borrow:
             self.release(pixels=False)
+        else:
+            self.end_loan()
 
     def sound(self, league, kind, eff):
         """The event's sound on every speaker, if sound is on and one is picked for it."""

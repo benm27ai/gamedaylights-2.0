@@ -453,8 +453,9 @@ class TestCelebrations(unittest.TestCase):
 
 class TestTryShow(unittest.TestCase):
     def test_play_on_my_lights_says_where_the_lights_go_back_to(self):
-        """No game, or a game with team colours off: the lights are taken for this one and go back to how they
-        were. A game with team colours on: they're ours already and go back to team colours. The page is told
+        """They always go back to how they were just before it. No game, or a game with team colours off: the
+        lights are taken for this one, from team colours. A game with team colours on: they're ours already, and
+        only borrowed from how they are now (if they couldn't be read: back to team colours). The page is told
         which, as the lights start."""
         d = Path(tempfile.mkdtemp())
         cfg, state = Config(d / "config.json"), State(d / "state.json")
@@ -464,8 +465,10 @@ class TestTryShow(unittest.TestCase):
         log = []
 
         class Scene:
-            ok, active, brief, saved, id = True, False, False, None, "h"
+            ok, active, brief, saved, id, readable = True, False, False, None, "h", True
             def take_over(self): self.active = True; log.append("take")
+            def lend(self): log.append("lend"); return self.readable
+            def end_loan(self, transition=1): log.append("end loan")
             def team(self, pal): log.append("team")
             def effect(self, *a, **k): log.append(("effect", self.brief))
             def interrupt(self): pass
@@ -473,21 +476,48 @@ class TestTryShow(unittest.TestCase):
         sc = Scene()
         e.scenes = [sc]
         show = {"name": "T", "length": 0.2, "back": 0, "lanes": {"team": [{"start": 0, "dur": 0.2, "fx": "glow"}]}}
-        for game_id, active, back, expect in (
-                (None, False, "was", ["take", "team", ("effect", True), "release"]),
-                ("401", True, "team", [("effect", False)]),
-                ("401", False, "was", ["take", "team", ("effect", True), "release"])):
-            sc.active, log[:] = active, []
+        for game_id, active, readable, back, expect in (
+                (None, False, True, ("was", "team"), ["take", "team", ("effect", True), "release"]),
+                ("401", True, True, ("was", "now"), ["lend", ("effect", False), "end loan"]),
+                ("401", True, False, ("team", "now"), ["lend", ("effect", False), "end loan"]),
+                ("401", False, True, ("was", "team"), ["take", "team", ("effect", True), "release"])):
+            sc.active, sc.readable, log[:] = active, readable, []
             reply = {"back": None, "started": threading.Event()}
             e.try_show(show, "nfl:SEA", game_id, reply)
             self.assertTrue(reply["started"].is_set())
-            self.assertEqual((reply["back"], log), (back, expect))
+            self.assertEqual(((reply["back"], reply["start"]), log), (back, expect))
             self.assertEqual(sc.active, active)   # (a game's team colours stay on)
         # each one is in the activity log, with where the lights went after it
         tries = [a for a in e.activity.list() if a["kind"] == "try"]
-        self.assertEqual([a["text"] for a in tries], ["Play on my lights: T"] * 3)
+        self.assertEqual([a["text"] for a in tries], ["Play on my lights: T"] * 4)
         self.assertEqual([a["detail"].split(" \u00b7 ")[-1] for a in tries],
-                         ["then back to how they were", "then back to team colours", "then back to how they were"])
+                         ["then back to how they were", "then back to team colours", "then back to how they were",
+                          "then back to how they were"])   # (newest first)
+
+    def test_test_buttons_borrow_the_lights_mid_game_and_real_scores_dont(self):
+        d = Path(tempfile.mkdtemp())
+        cfg, state = Config(d / "config.json"), State(d / "state.json")
+        cfg.update(teams=["nfl:SEA"])
+        e = eng.Engine(cfg, state)
+        e.load_devices()
+        log = []
+
+        class Scene:
+            ok = active = True
+            def lend(self): log.append("lend"); return True
+            def effect(self, *a, **k): log.append("effect")
+            def interrupt(self): log.append("interrupt")
+            def end_loan(self, transition=1): log.append(("end loan", transition))
+        e.scenes = [Scene()]
+        pal = {"hue": [(0, 34, 68), (105, 190, 40)]}
+        for source, back, done, expect in (("test", False, True, ["lend", "effect", ("end loan", 1.5)]),
+                                           ("test", False, False, ["lend", "effect", "interrupt", ("end loan", 1.5)]),
+                                           ("test", True, True, ["effect"]),      # (taken for this one: release() does it)
+                                           ("game", False, True, ["effect"])):
+            log[:] = []
+            e.frames = lambda *a, done=done: done
+            e.play(LEAGUES["nfl"], "td", dict(pal, base=(0, 0, 0, 0)), pal, source, back=back)
+            self.assertEqual(log, expect)
 
     def test_held_and_switched_off_moments_are_logged(self):
         d = Path(tempfile.mkdtemp())

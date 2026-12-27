@@ -907,6 +907,17 @@ span.cb-fold { cursor: default; }
 .cb-tl-label.active { box-shadow: inset 3px 0 0 var(--accent); }
 .cb-tl-label.active b { color: var(--text); }
 .cb-lane.active { background-color: color-mix(in srgb, var(--bg-deep) 92%, var(--accent)); }
+/* moving a row by its name: a handle at its left edge, the row fades while it's on its way, a line shows where it lands */
+.cb-tl-label[data-row] { -webkit-touch-callout: none; }
+.cb-tl-label:has(> .cb-grip) { cursor: grab; }
+.cb-grip { position: absolute; left: 0; top: 0; bottom: 0; z-index: 1; display: grid; place-items: center; width: 12px; padding: 0; border: 0; background: none;
+  color: var(--text-3); cursor: grab; touch-action: none; opacity: 0; transition: opacity var(--t-fast); }
+.cb-tl-label:hover > .cb-grip, .cb-grip:focus-visible { opacity: 1; }
+.cb-tl-label.light > .cb-grip { width: 16px; }
+.cb-tl.moving-row, .cb-tl.moving-row * { cursor: grabbing !important; }
+.cb-tl .row-moving { opacity: .4; }
+.cb-row-line { position: absolute; z-index: 6; height: 3px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 10px var(--accent-line); pointer-events: none; }
+.cb-row-line.same { opacity: .35; }
 .cb-head { position: absolute; top: 0; bottom: 0; left: var(--cb-label); width: 2px; margin-left: -1px; background: var(--accent); z-index: 3;
   box-shadow: 0 0 10px var(--accent-line); pointer-events: none; will-change: transform; }
 .cb-head::before { content: ''; position: absolute; top: 0; left: -5px; border: 6px solid transparent; border-top: 7px solid var(--accent); border-bottom: 0; }

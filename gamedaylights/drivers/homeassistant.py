@@ -30,6 +30,8 @@ between neighbours; a moment can leave some lights out (`skip`), which then stay
 House rules (rules.py) can make a room quiet: its team lights (`quiet`) go back to how they were and sit
 everything out until the quiet time is over, then join the team look again.
 Team lights are saved before the game and put back exactly afterwards (colour mode, colour, brightness, on/off).
+Trying a celebration out mid-game (Play on my lights, a test button) only borrows them (`loan`): after it they go
+back to how they were just before it, with whatever you had changed since the game began, not to the team look.
 Whenever lights go back to how they were, each one is checked once its fade has ended (check_back): a command
 lost on the way (a busy Zigbee network, just after a celebration went to every light) or half done (some bulbs
 drop the colour when it fades together with the brightness) is sent again, one part at a time.
@@ -207,6 +209,7 @@ class HomeAssistant(SceneDriver):
         self.gen, self.flashing, self.home = 0, set(), None   # flashing: lanes of lights left as they are, playing
         self.brief = False         # taken over for one celebration only (no game look): it ends back as they were
         self.given_back = set()    # team lights that faded back to how they were already (brief)
+        self.loan = None           # trying one out mid-game: entity -> snapshot(), how each was just before it
         self.ball = None           # the palette of the team with the ball (football), None: not known
         self.later = None          # (role_of, team_ids, ball_ids) with lights picked mid-game, for the next game
         self.place = dict          # () -> {light: rank on the map}; the engine points it at the light map
@@ -311,6 +314,7 @@ class HomeAssistant(SceneDriver):
         saved = dict(old.saved or {})
         keep = set(self.team_ids)
         gone = {i: s for i, s in saved.items() if i not in keep}
+        self.claim(gone)
         prev = {i: self.sent.get(i) for i in gone}
         for i, s in gone.items():
             for service, body in restore_calls(i, s):
@@ -349,6 +353,7 @@ class HomeAssistant(SceneDriver):
             pos = {i: k for k, i in enumerate(self.ordered(list(group), self.quiet))}
             b, a = pal["hue"]
             mine = sorted((i for i in ids if i in pos), key=pos.get)
+            self.claim(mine, ours=True)
             for colour, part in ((b, 0), (a, 1)):
                 self.on([i for i in mine if pos[i] % 2 == part], colour, transition=transition)
 
@@ -373,6 +378,7 @@ class HomeAssistant(SceneDriver):
             return
         saved = dict(self.saved or {})
         quieted = {i: saved.pop(i) for i in self.team_ids if i in gone and i in saved}
+        self.claim(quieted)
         prev = {i: self.sent.get(i) for i in quieted}
         for i, s in quieted.items():
             for service, body in restore_calls(i, s):
@@ -398,11 +404,12 @@ class HomeAssistant(SceneDriver):
 
     def release(self):
         self.gen += 1
-        self.ball = None
+        self.ball, self.loan = None, None
         if self.saved and not self.ok:
             return   # unreachable: keep what we saved and try again later
         if self.saved:
             back = {i: s for i, s in self.saved.items() if i not in self.given_back}   # (the rest faded back already)
+            self.claim(back)
             prev = {i: self.sent.get(i) for i in back}
             for i, s in back.items():
                 for service, body in restore_calls(i, s):
@@ -418,8 +425,37 @@ class HomeAssistant(SceneDriver):
 
     def interrupt(self):
         self.gen += 1
-        if self.active and self.home:
+        if self.loan is not None:
+            self.end_loan(0.5)
+        elif self.active and self.home:
             self.team(self.home)
+
+    # ---- trying a celebration out mid-game ----
+    def lend(self):
+        """The next celebration is only being tried out, in a game with the team look on: note how each team light
+        is right now (you may have dimmed them, or switched one off), so they go back to that after it. True if
+        it could; else they blend back to the team look, as after a score. end_loan() when it's over."""
+        self.loan = None
+        if not self.ok or not self.active:
+            return False
+        lights = self.api.lights()
+        self.loan = {i: self.was(i, lights[i]) for i in self.team_ids
+                     if i not in self.quiet and (lights.get(i) or {}).get("state") in ("on", "off")}
+        return True
+
+    def end_loan(self, transition=1):
+        """It's over (or was cut short): lights still on loan go back too, such as after a celebration that stays
+        as it ends."""
+        loan, self.loan = self.loan, None
+        if loan is not None:
+            self.gen += 1
+            self._fade_back(self._take(loan, list(loan)), transition)
+
+    @staticmethod
+    def _take(loan, ids):
+        """These lights off the loan, with how they were: each goes back once, whoever gets to it first."""
+        got = {i: loan.pop(i, None) for i in ids}
+        return {i: s for i, s in got.items() if s is not None}
 
     # ---- effects ----
     def groups(self, show, skip=()):
@@ -451,6 +487,11 @@ class HomeAssistant(SceneDriver):
         plan = make({lane: len(ids) for lane, _, ids in groups})
         self.home = home
         self.gen += 1
+        if self.active:   # (a check still due on them from the last one is off; a loan is only of lights that play)
+            mine = [i for lane, game, ids in groups if game == "team" and plan["lanes"].get(lane) for i in ids]
+            self.claim(mine, ours=True)
+            if self.loan is not None:
+                self.loan = {i: s for i, s in self.loan.items() if i in mine}
         for lane, game, ids in groups:
             if not plan["lanes"].get(lane):
                 continue
@@ -458,7 +499,7 @@ class HomeAssistant(SceneDriver):
                 if lane not in self.flashing:
                     threading.Thread(target=self._flash, args=(make, lane, ids), daemon=True).start()
             elif self.active:
-                threading.Thread(target=self._effect, args=(plan, self.gen, lane, ids), daemon=True).start()
+                threading.Thread(target=self._effect, args=(plan, self.gen, lane, ids, self.loan), daemon=True).start()
 
     def _wait(self, until, gen=None):
         """Sleep until `until`; False if a newer effect (or an interrupt) took over meanwhile."""
@@ -510,30 +551,41 @@ class HomeAssistant(SceneDriver):
                 body["rgb_color"] = list(c["rgb"])
             self._call("turn_on", body)
 
-    def _effect(self, plan, gen, lane, ids):
+    def _effect(self, plan, gen, lane, ids, loan=None):
         """One lane on team lights, then they blend back to the team look (taken over for this celebration
-        only, with no game look to go back to: back to exactly how they were)."""
+        only, with no game look to go back to: back to exactly how they were). loan: only trying it out
+        mid-game; entity -> how it was just before, which is where it goes back to."""
         t0 = time.time()
+        before = dict(loan) if loan is not None else None
         for c in plan["lanes"][lane]:
             if not self._wait(t0 + c["t"], gen):
                 return
-            self._send(part(ids, c), c)
+            self._send(part(ids, c), c, before=before)
         if not self._wait(t0 + plan["ends"][lane], gen):
             return
-        if plan["end"] == "team" and self.brief:
+        if plan["end"] != "team":
+            return
+        if before is not None:
+            self._fade_back(self._take(loan, ids), plan["back"])
+            ids = [i for i in ids if i not in before]   # (one we couldn't read goes back to the team look)
+        if self.brief:
             self.give_back(ids, plan["back"])
-        elif plan["end"] == "team" and self.home:
+        elif self.home and ids:
             self.look(ids, self.home, transition=plan["back"])   # blend back, don't jump
 
     def give_back(self, ids, transition):
         """Team lights fade straight back to how they were before we took them (release() then leaves them be)."""
         saved = self.saved or {}
         back = {i: saved[i] for i in ids if i in saved and i not in self.given_back}
+        self.given_back.update(back)
+        self._fade_back(back, transition)
+
+    def _fade_back(self, back, transition):
+        """Fade lights back to how they were (entity -> snapshot()), and check that they got there."""
         prev = {i: self.sent.get(i) for i in back}
         for i, s in back.items():
             for service, body in restore_calls(i, s, transition, fade_off=True):
                 self._call(service, body)
-            self.given_back.add(i)
         self.check_back(back, prev, transition + self.check_after)
 
     def _flash(self, make, lane, flash):
@@ -572,10 +624,13 @@ class HomeAssistant(SceneDriver):
             log("home assistant error:", e)
 
     # ---- making sure lights really went back ----
-    def claim(self, ids):
-        """These lights are ours again (a celebration, the team look): a check still due on them is off."""
+    def claim(self, ids, ours=False):
+        """These lights are ours again (a celebration, the team look): a check still due on them is off. ours: they
+        show something new from here on, so how they should have been after the last one no longer counts."""
         for i in ids:
             self.claims[i] = self.claims.get(i, 0) + 1
+            if ours:
+                self.pending.pop(i, None)
 
     def was(self, i, st):
         """How a light is, to put it back to after a celebration: as it should be after going back from the last

@@ -40,11 +40,12 @@ export function planData(cat, extraIds = []) {
  * team-colour lights start and end in the team look (every other light, in map order, across all of them),
  * lights left as they are join in only if they're on; only the lights that join in take turns in a dance.
  * after: 'team' (team lights end in the team look, as in a game) or 'was' (taken for this one only: they go
- * back to how they are now, as Play on my lights does with no game look on).
- * {show, pal (palFrom), map, roles, lights: {role id: [ids]}, out (Set), entity(id), total?, after?}
+ * back to how they are now, as Play on my lights does). before: 'team' (they start in the team look) or 'was'
+ * (as they are now: Play on my lights in a game).
+ * {show, pal (palFrom), map, roles, lights: {role id: [ids]}, out (Set), entity(id), total?, after?, before?}
  *   -> {length, at(t) -> stateOf, rest -> stateOf}
  */
-export function painter({show, pal, map, roles = S.BUILTIN_ROLES, lights = {}, out = new Set(), entity = () => null, total, after = 'team'}) {
+export function painter({show, pal, map, roles = S.BUILTIN_ROLES, lights = {}, out = new Set(), entity = () => null, total, after = 'team', before = 'team'}) {
   const clean = S.clean(show);
   const length = total ?? Math.min(30, clean.length * (clean.loop ? 2 : 1));
   const r = rank(map);
@@ -62,7 +63,7 @@ export function painter({show, pal, map, roles = S.BUILTIN_ROLES, lights = {}, o
   const at = (t) => (id) => {
     const x = play.get(id);
     if (!x) return rest(id);
-    if (x.game === 'team') return S.lightAt(p, t, x.lane, homeOf.get(id), x.i, 'team', after === 'was' ? now(id) : undefined);
+    if (x.game === 'team') return S.lightAt(p, t, x.lane, before === 'was' ? now(id) || S.OFF : homeOf.get(id), x.i, 'team', after === 'was' ? now(id) : undefined);
     const was = now(id), st = S.lightAt(p, t, x.lane, was, x.i, 'asis');
     const k = entity(id)?.kind;
     if (k === 'white') return {rgb: was.rgb, bri: st.bri};
